@@ -107,7 +107,7 @@ Bootstrapping is a powerful non-parametric technique for quantifying uncertainty
 - **4.7 Theorem 3 (Family-Wise Error Rate Bound):** Formal proof of FWER upper bound control under Bonferroni tail adjustment in $D$-dimensional non-Gaussian space.
 - **4.8 Complexity Analysis:**
   - Space Complexity: Strictly $O(D)$ algorithmic state ($3.23\text{ KB}$); the process footprint is dominated by the Python runtime (142.4 MB) and is not what this figure measures.
-  - Time Complexity: Amortized $O(1)$ per sample. Reported as a share of the arrival budget rather than a millisecond target: under 0.0002% on both datasets with verifiable sampling intervals (Apple M1).
+  - Time Complexity: Amortized $O(1)$ per sample. Reported as utilization $U = C/T$ against the chunk arrival period rather than a millisecond target: under **0.02%** on both datasets with verifiable sampling intervals, using a **worst-case** $C$ (Apple M1).
 
 ---
 
@@ -135,7 +135,7 @@ Bootstrapping is a powerful non-parametric technique for quantifying uncertainty
   - Mode 4: Operational Throughput Stress (50/50 Mass Ratio, Max Production Rate)
   - Mode 5: Combined Extreme Stress (10/90 Mass Ratio, Max Production Rate)
 - **5.5 Hyperparameter Sensitivity Study (`ooc_threshold_count` $\in \{5, 10, 15, 25, 50\}$):** RBULT-SPC is **strongly** sensitive to the batch alarm threshold on TEP Mode 1 (Chunk FAR $100\% \to 94.74\% \to 34.21\% \to 0.00\%$ as $C$ rises from 5 to 50), motivating the scale-free rule $C = \lceil 0.05\,k \rceil$. Also compares PER-FEATURE against TOTAL violation aggregation: equivalent on six of seven datasets, but TOTAL lifts TEP Mode 3 from AUC 0.448 to 0.859.
-- **5.6 Resource & Latency Trade-off Analysis:** $180\times$ reduction in retained state, and latency as a share of the arrival budget (under 0.0002% where the sampling interval is verifiable). Measurement platform: Apple M1.
+- **5.6 Resource & Latency Trade-off Analysis:** $180\times$ reduction in retained state, and latency as utilization against the arrival period (under 0.02% at worst case where the sampling interval is verifiable). The per-chunk cost is right-skewed enough that the mean exceeds the 95th percentile on TEP, so median and maximum are reported alongside it. Measurement platform: Apple M1.
 
 ---
 

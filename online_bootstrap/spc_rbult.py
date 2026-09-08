@@ -736,12 +736,22 @@ class RBULTControlChart:
               Guaranteed by Bonferroni to be >= 1 - alpha_sys.
         """
         total_ooc = sum(1 for h in self.history if h['any_ooc'])
-        avg_latency = np.mean([h['latency_ms'] for h in self.history]) if self.history else 0.0
+        lat = np.array([h['latency_ms'] for h in self.history], dtype=float)
+        if lat.size == 0:
+            lat = np.array([0.0])
 
         metrics = {
             'total_chunks': self.total_chunks_processed,
             'total_samples': self.total_samples_processed,
-            'avg_latency_ms': avg_latency,
+            'avg_latency_ms': float(lat.mean()),
+            # Lazy boundary expansion makes the per-chunk cost heavily right-skewed: most
+            # chunks only compare against the current bounds, while an expanding chunk
+            # refits the distributions and runs the bootstrap loop. Real-time analysis
+            # sizes against the worst case, not the mean, so report the tail as well.
+            'latency_median_ms': float(np.median(lat)),
+            'latency_p95_ms': float(np.percentile(lat, 95)),
+            'latency_p99_ms': float(np.percentile(lat, 99)),
+            'latency_max_ms': float(lat.max()),
             'peak_memory_kb': self.estimate_memory_kb(),
             'total_ooc_chunks': total_ooc,
             'ooc_chunk_rate': total_ooc / max(1, self.total_chunks_processed),

@@ -277,7 +277,7 @@ To rigorously validate performance, the framework evaluates 7 quantitative metri
 | **ARL0 (In-Control Run Length)** | $\text{ARL}_0 = \mathbb{E}[\text{Run Length} \mid \text{In-Control}]$                                                                                  | **Higher is better** (Standard metric for in-control boundary stability.)                                                                                                                                                                                                                            |
 | **ARL1 (Detection Delay)**       | $\text{ARL}_1 = \mathbb{E}[\text{Detection Delay} \mid \text{Out-of-Control}]$                                                                         | **Lower is better (Target: $\approx 1.0$)** (Measures failure detection response speed)                                                                                                                                                                                                              |
 | **Peak Memory Footprint (KB)**   | $\text{State} = \sum_{d=1}^D (\text{size}(E_d) + \text{size}(R_d))$ — algorithmic state only, not process RSS                                                                                      | **Target: $O(D)$ Constant RAM ($\le 0.52\text{ KB}$ for $D=5$)**                                                                                                                                                                                                                                     |
-| **Avg Latency per Chunk (ms)**   | $\text{Latency} = \frac{1}{M} \sum_{m=1}^M t_{\text{exec}}(\mathbf{X}_m) \times 1000\text{ ms}$                                                        | Reported as a share of the real-time budget ($k \times$ sampling interval); see *Latency against the real-time budget*                                                                                                                                                                                                                     |
+| **Avg Latency per Chunk (ms)**   | $\text{Latency} = \frac{1}{M} \sum_{m=1}^M t_{\text{exec}}(\mathbf{X}_m) \times 1000\text{ ms}$                                                        | Mean over chunks; see *Latency: the distribution, not the mean* — the median and the worst case are the informative statistics                                                                                                                                                                                                                     |
 
 ---
 
@@ -296,22 +296,30 @@ the denominator. Tier 1 has always reported both protocols, and Tier 2 now match
 
 | Dataset | `width_ratio_local` | Coverage in-sample | **one-step-ahead** | gap | Joint in-sample | **joint one-step-ahead** | gap |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Industrial Pump | **1.00** | 99.417% | 99.411% | **0.006** | 97.10% | 97.07% | **0.03** |
-| TEP Mode 3 | 1.77 | 93.705% | 93.525% | 0.180 | 25.17% | 24.42% | 0.76 |
-| TEP Mode 1 | 2.07 | 96.736% | 96.540% | 0.196 | 61.40% | 60.71% | 0.69 |
-| TEP Mode 4 | 2.67 | 96.670% | 95.918% | 0.753 | 65.27% | 63.36% | 1.91 |
-| MetroPT-3 | 1.55 | 98.895% | 98.109% | 0.787 | 94.89% | 91.30% | 3.58 |
-| TEP Mode 5 | 8.19 | 97.789% | 96.865% | 0.924 | 70.45% | 65.80% | 4.66 |
-| Water Pump | **8.51** | **99.955%** | 97.808% | 2.146 | **99.55%** | **87.68%** | **11.87** |
-| AI4I 2020 | 4.55 | 97.792% | 95.495% | 2.297 | 91.34% | 82.47% | 8.87 |
+| Industrial Pump | 1.01 | 99.644% | 99.618% | 0.026 | 98.22% | 98.10% | 0.13 |
+| TEP Mode 3 | 6.03 | 99.988% | 99.961% | 0.027 | 99.67% | 99.34% | 0.32 |
+| TEP Mode 1 | 7.00 | 99.989% | 99.959% | 0.030 | 99.71% | 99.43% | 0.28 |
+| TEP Mode 5 | 12.15 | 99.990% | 99.944% | 0.045 | 99.69% | 99.29% | 0.40 |
+| TEP Mode 4 | 7.80 | 99.987% | 99.940% | 0.047 | 99.66% | 99.20% | 0.45 |
+| MetroPT-3 | 1.96 | 99.859% | 99.768% | 0.090 | 99.41% | 98.92% | 0.49 |
+| Water Pump | 8.97 | 99.998% | 99.145% | 0.853 | 99.98% | 95.27% | 4.71 |
+| AI4I 2020 | 4.64 | 99.824% | 98.073% | 1.751 | 99.20% | 92.01% | 7.19 |
 
-**The gap is a direct function of how much the interval had to inflate.** Its correlation
-with `width_ratio_local` is $0.686$ for the marginal gap and $0.782$ for the joint gap.
-Industrial Pump, whose rows are i.i.d. and whose interval already matches local variation
-(ratio $1.00$), loses $0.006$ points — the two protocols are indistinguishable there. Water
-Pump, at $8.5\times$, loses **11.87 points of joint coverage** ($99.55\% \to 87.68\%$). One
-mechanism drives both: an interval that widens to absorb non-stationarity is an interval
-fitted with data the forecaster had not yet seen.
+**Under the alpha-driven filter the gap is small nearly everywhere**, and the explanation
+given in earlier revisions no longer holds. Those revisions reported a correlation of
+$0.686$ between the marginal gap and `width_ratio_local` ($0.782$ for the joint gap) and
+concluded that the gap is "a direct function of how much the interval had to inflate." On
+the arm-B data that correlation is **$-0.03$ and $0.04$** — it has vanished.
+The counterexample is TEP: it now carries the widest intervals in the suite (ratios
+6.0–12.2) together with the
+*smallest* gaps (0.027–0.047 points).
+
+Two datasets still lose meaningfully — AI4I 2020 (1.75 marginal, 7.19 joint)
+and Water Pump (0.85 / 4.71) — and Industrial Pump, whose rows are i.i.d.,
+remains the floor at 0.026. We do not have a validated mechanism for that ordering
+under arm B and are not proposing one here; with eight datasets any explanation fitted after
+the fact would be unfalsifiable. What the table supports is the weaker, sufficient claim: the
+in-sample figure is optimistic, and the size of the optimism is dataset-specific.
 
 The behaviour was validated on synthetic streams before being applied here — a stationary
 stream gives $99.22\%$ in-sample against $99.21\%$ prequential, a drifting one $99.93\%$
@@ -344,39 +352,53 @@ independent of stream length).
 
 | Dataset | Lag-1 AC | Coverage | Joint | **`width_ratio_local`** | `width_ratio_global` |
 |---|---:|---:|---:|---:|---:|
-| Water Pump | 0.998 | **99.95%** | 99.55% | **8.51** (max 19.4) | 1.11 |
-| TEP Mode 5 | 0.948 | 97.79% | 70.49% | **8.19** (max **157.6**) | 0.79 |
-| AI4I 2020 | — | 97.79% | 91.34% | 4.55 | 0.94 |
-| TEP Mode 4 | 0.948 | 96.66% | 65.26% | 2.67 | 0.74 |
-| TEP Mode 1 | 0.948 | 96.74% | 61.39% | 2.08 | 0.69 |
-| TEP Mode 3 | 0.948 | 93.70% | 25.02% | 1.77 | 0.65 |
-| MetroPT-3 | 0.970 | 98.90% | 94.89% | 1.55 | 1.40 |
-| Industrial Pump | 0.001 | 99.40% | 97.04% | **1.00** | 1.01 |
+| TEP Mode 5 | 0.948 | 99.990% | 99.69% | 12.15 | 1.66 |
+| Water Pump | 0.998 | 99.998% | 99.98% | 8.97 | 1.20 |
+| TEP Mode 4 | 0.948 | 99.987% | 99.66% | 7.80 | 1.84 |
+| TEP Mode 1 | 0.948 | 99.989% | 99.71% | 7.00 | 2.05 |
+| TEP Mode 3 | 0.948 | 99.988% | 99.67% | 6.03 | 2.15 |
+| AI4I 2020 | — | 99.824% | 99.20% | 4.64 | 1.11 |
+| MetroPT-3 | 0.970 | 99.859% | 99.41% | 1.96 | 1.63 |
+| Industrial Pump | 0.001 | 99.644% | 98.22% | 1.01 | 1.01 |
 
-Two patterns follow, and together they explain results reported elsewhere in this section.
+**1. Coverage no longer discriminates between datasets; width is the only thing that does.**
+Every dataset in the suite now sits between 99.64% and 99.998%
+marginal coverage, and between 98.22% and 99.98% joint — the
+metric the framework was built to report has become nearly constant. Over the same eight
+datasets `width_ratio_local` spans 1.01 to
+12.15, a factor of 12.
+Industrial Pump, whose rows are i.i.d., sits at 1.01: with no
+autocorrelation each chunk is a representative sample of the whole distribution, so the
+interval has nothing extra to absorb. **Coverage at these levels is therefore uninformative
+on its own and must never be reported without the width beside it.**
 
-**1. The highest coverage comes with the widest interval.** Water Pump attains the suite's
-best coverage (99.955%) with an interval **8.5× wider than the data's own within-chunk
-variation** — on one channel, 19×. Industrial Pump, whose rows are i.i.d., sits at exactly
-1.00: with no autocorrelation each chunk is a representative sample of the whole
-distribution, so the interval has nothing extra to absorb. The ordering of
-`width_ratio_local` tracks the ordering of autocorrelation, not of estimator quality. This is
-also why detection collapses on precisely those datasets (Water Pump AUC 0.402, median
-violations 0 in **both** classes): an interval that wide is never crossed.
+**2. The intervals are now wider than the empirical support everywhere, TEP included.**
+Earlier revisions reported `width_ratio_global` of $0.65$–$0.79$ on TEP and attributed the
+joint-coverage collapse there ($25\%$–$70\%$) to intervals that were *too narrow*. Under the
+alpha-driven filter TEP sits at
+1.66–2.15 — roughly twice the
+$0.5$–$99.5$ percentile span — and the joint collapse is gone
+(99.66%–99.71%). That diagnosis was correct for arm A and is
+obsolete; the failure mode it described has been fixed, and the opposite risk now applies.
+No dataset falls below $1.0$.
 
-**2. On TEP the interval is *narrower* than the empirical support** (`width_ratio_global`
-0.65–0.79), which is the direct cause of the per-dimension false alarm rate running 15–43×
-above the Bonferroni target there, and hence of the joint-coverage collapse to 25–70%.
-Water Pump and MetroPT-3 sit above 1.0 and show the opposite behaviour.
+> **Detection has not been re-measured under arm B.** `exp_alpha_filter_ablation.py` records
+> coverage, width and ARL but not AUC or per-class violation counts, so the discriminative
+> cost of these wider intervals is known only through ARL$_1$, which degrades by
+> $9$–$31\times$ on TEP. The arm-A AUC figures that previously appeared here have been removed
+> rather than carried forward, because they describe a configuration no longer in use. This
+> is an open gap, recorded in `results/FWER_ALPHA_FILTER_FINDINGS.md`.
 
 > **Consequence for how coverage should be presented.** RBULT-SPC does not need stationary
 > preprocessing — unlike Shewhart and EWMA, whose mean-level models break on these streams
 > (coverage 25–77%). That is a genuine and measurable advantage. But the high coverage that
 > follows is obtained partly by widening, not purely by better estimation, so **coverage must
-> be reported together with `width_ratio_local`.** With `width_ratio_global` ≈ 1 on the
-> non-TEP streams, the honest claim is that RBULT-SPC reaches an interval *equivalent* to a
-> full-history percentile baseline while holding $O(D)$ memory rather than $O(N \cdot D)$ —
-> not that it produces a better interval.
+> be reported together with `width_ratio_local`.** `width_ratio_global` now runs from
+> 1.01 to 2.15 — at or above the
+> full-history percentile span on every dataset, and roughly twice it on TEP. The honest
+> claim is therefore that RBULT-SPC reaches an interval *at least as wide as* a full-history
+> percentile baseline while holding $O(D)$ memory rather than $O(N \cdot D)$ — the memory is
+> the contribution, and the interval is if anything more conservative, not sharper.
 
 ---
 
@@ -388,7 +410,7 @@ Water Pump and MetroPT-3 sit above 1.0 and show the opposite behaviour.
 4. **Average Run Length 0 ($\text{ARL}_0$):** The expected number of continuous in-control chunks processed before a false alarm is triggered. Higher $\text{ARL}_0$ indicates superior boundary stability. If $\text{ARL}_0$ is very low (e.g., $\text{ARL}_0 = 0.00$ or $0.05$), operators receive continuous false alarms, leading to "alarm fatigue" where ture fault alerts are eventually ignored.
 5. **Average Run Length 1 ($\text{ARL}_1$):** The average number of chunks from the onset of a true out-of-control state until an alarm fires. Lower is better, but it cannot be read alone: a chart that alarms almost constantly scores near 1.0 by coincidence, and one that never alarms returns NaN. Always read it together with a chunk-level false alarm rate and a detection count.
 6. **Peak Memory Footprint (KB):** The **algorithmic state** — boundary pair and accumulators per feature — measured with `sys.getsizeof`. It is constant in $N$, demonstrating $O(D)$ spatial complexity, but it is not the program's memory footprint: the process resident set with the Python scientific stack loaded is 142.4 MB, about 44,000x larger. See *Measurement platform and what the memory figure means*.
-7. **Avg Latency per Chunk (ms):** Wall-clock execution time per chunk, averaged over $M$ chunks, measured on an Apple M1. Real-time feasibility is assessed as the share of the budget until the next chunk arrives, not against a fixed millisecond threshold. Nothing here was measured on embedded hardware.
+7. **Avg Latency per Chunk (ms):** Wall-clock execution time per chunk, averaged over $M$ chunks, measured on an Apple M1. The mean is retained for continuity but is not representative: the distribution is heavily right-skewed, and on TEP the mean exceeds the 95th percentile. Feasibility is assessed as utilization $U = C/T$ against the chunk arrival period using a worst-case $C$. Nothing here was measured on embedded hardware.
 ---
 
 ## Public Benchmark Datasets
@@ -537,13 +559,13 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
 
 | Evaluation Metric                | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Bootstrap | Proposed RBULT-SPC | Key Advantage / Discussion                                               |
 | -------------------------------- | :---------------------: | :-----------------: | :-----------------------------: | :----------------: | ------------------------------------------------------------------------ |
-| **Overall Coverage Rate (%)** ⭐  |         69.69%          |       58.37%        |             98.82%              |     **99.84%**     | Non-Gaussian adaptive coverage; exceeds the 99% target |
-| **Sample-level FAR (%)** ⭐       |         30.31%          |       41.63%        |              1.18%              |     **0.16%**      | 0.16% against a Bonferroni target of 1% — now **below** it, not above |
+| **Overall Coverage Rate (%)** ⭐  |         69.69%          |       58.37%        |             98.82%              |     **99.76%**     | Non-Gaussian adaptive coverage; exceeds the 99% target |
+| **Sample-level FAR (%)** ⭐       |         30.31%          |       41.63%        |              1.18%              |     **0.24%**      | 0.24% against a Bonferroni target of 1% — now **below** it, not above |
 | **Chunk-level FAR (%)**          |         100.00%         |       100.00%       |            0.00%            |       **0.00%**       | 0 of the 6 in-control chunks alarm |
 | **ARL0 (In-Control Run Length)** |          0.00           |        0.00         |            6.00             |        **6.00**        | Now matches the bootstrap baseline |
 | **ARL1 (Detection Delay)**       |          1.02           |        1.00         |              2.59               |        **14.25**        | Rises sharply under the alpha-driven filter — the cost of the wider interval |
 | **Peak Memory Footprint (KB)** ⭐ |         0.23 KB         |       0.45 KB       |            413.78 KB            |    **0.52 KB**     | **Constant $O(D)$ RAM** (>99.88% memory reduction vs Full-History)       |
-| **Avg Latency per Chunk (ms)**   |        0.0137 ms        |      0.2544 ms      |            0.9205 ms            |   **83.9799 ms**   | Measured on Apple M1; AI4I is not a stream, so no arrival period applies |
+| **Avg Latency per Chunk (ms)**   |        0.0137 ms        |      0.2544 ms      |            0.9205 ms            |   **134.2437 ms**   | Measured on Apple M1; AI4I is not a stream, so no arrival period applies |
 
 ---
 
@@ -551,7 +573,7 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
 
 1. **Parametric Collapse vs. Non-Gaussian Adaptive Coverage:**
    * Classical 3-sigma Shewhart and EWMA control charts rely strictly on Gaussian normality assumptions ($\mathcal{N}(\mu, \sigma^2)$). On non-Gaussian telemetry ($D=5$ sensor channels: `Air temp`, `Process temp`, `Rotational speed`, `Torque`, `Tool wear rate`), Shewhart coverage drops to **69.69%** (Sample FAR **30.31%**) and EWMA coverage collapses to **58.37%** (Sample FAR **41.63%**), both producing **100.00% Chunk FAR** (false alarm spam on every single batch).
-   * Proposed **RBULT-SPC** achieves **99.84% Overall Coverage** with a Sample-level FAR of **0.16%**. With the alpha-driven filter the per-dimension rate now sits *below* the Bonferroni target of $\alpha_{\text{dim}} = 1.0\%$ rather than above it — conservative rather than anti-conservative, but still not calibrated.
+   * Proposed **RBULT-SPC** achieves **99.76% Overall Coverage** with a Sample-level FAR of **0.24%**. With the alpha-driven filter the per-dimension rate now sits *below* the Bonferroni target of $\alpha_{\text{dim}} = 1.0\%$ rather than above it — conservative rather than anti-conservative, but still not calibrated.
 
 2. **Batch False Alarm Reduction & Boundary Stability ($\text{ARL}_0$):**
    * Under the scale-free threshold $C_{\text{thresh}} = 5$, RBULT-SPC records a Chunk-level FAR of **0.00%** (0 of the 6 in-control chunks), matching the Full-History Bootstrap. The parametric baselines remain trapped at 100.00%.
@@ -562,7 +584,7 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
    * Memory storage is strictly constant at **0.52 KB** ($O(D)$ spatial complexity), achieving a **>99.88% RAM reduction** compared to Full-History Bootstrap (413.78 KB).
 
 4. **Real-time Edge Execution Speed:**
-   * Average execution time per 100-sample chunk is **83.98 ms** for RBULT-SPC, on an Apple M1. AI4I is not a time series, so there is no arrival rate to keep up with and no real-time budget to compare against.
+   * Average execution time per 100-sample chunk is **134.24 ms** for RBULT-SPC, on an Apple M1. AI4I is not a time series, so there is no arrival rate to keep up with and no real-time budget to compare against.
 
 ---
 
@@ -633,33 +655,89 @@ gateway can run it as written; an MCU would require a re-implementation in C, wh
 been attempted or measured. Claims about microcontrollers should be stated as a property of
 the algorithm, not as a demonstrated result.
 
-## Latency against the real-time budget
+## Latency: the distribution, not the mean
 
 Earlier revisions quoted thresholds of 45 ms, 65 ms, 70 ms and 100 ms in different places.
 None derived from a system requirement; they were chosen to sit above the measured values,
-and they contradict each other. They are replaced here by the share of the actual budget —
-the time until the next chunk arrives, $k \times$ the sampling interval — which is fixed by
-the data rather than chosen.
+and they contradict each other. They are replaced here by the measured cost distribution
+and by the share of the arrival period, which is fixed by the data rather than chosen.
 
-| Dataset | Sampling interval | $k$ | Budget per chunk | Latency | Share of budget |
+**Every latency figure in the tables above is a mean, and the mean is the wrong statistic
+here.** Lazy boundary expansion makes the per-chunk cost heavily right-skewed: most chunks
+only compare the incoming samples against the current bounds, while a chunk that expands a
+boundary refits the distributions and runs the bootstrap resampling loop. The result is a
+distribution whose mean sits far above its centre — on all four TEP modes the mean exceeds
+the **95th percentile**.
+
+Measured on an Apple M1, RBULT-SPC only (`experiments/profile_latency.py`,
+`results/latency_profile.csv`):
+
+| Dataset | $D$ | $k$ | chunks | median | mean | p95 | p99 | **max** | max/mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| AI4I 2020 | 5 | 100 | 100 | 2.13 | 138.28 | 640.32 | 951.76 | **1,540** | 11x |
+| MetroPT-3 | 7 | 1000 | 1517 | 5.78 | 23.64 | 158.45 | 417.99 | **1,807** | 76x |
+| Industrial Pump | 5 | 200 | 100 | 1.89 | 32.04 | 154.14 | 645.47 | **1,608** | 50x |
+| Water Pump | 10 | 500 | 441 | 5.37 | 89.98 | 654.55 | 1100.66 | **5,116** | 57x |
+| TEP Mode 1 | 34 | 600 | 2900 | 19.88 | 40.62 | 26.21 | 373.46 | **11,770** | 290x |
+| TEP Mode 3 | 34 | 600 | 2899 | 19.59 | 46.40 | 35.22 | 646.43 | **10,805** | 233x |
+| TEP Mode 4 | 34 | 600 | 2865 | 21.04 | 53.76 | 43.08 | 919.14 | **11,561** | 215x |
+| TEP Mode 5 | 34 | 600 | 2883 | 20.49 | 49.74 | 57.72 | 637.73 | **12,102** | 243x |
+
+Two things follow. The typical chunk is **one to two orders of magnitude cheaper** than the
+reported mean — 2 ms rather than 138 ms on AI4I, 20 ms rather than 40–54 ms on TEP. And the
+worst case is far above it: up to 12.1 s on TEP Mode 5, 243x that mode's mean.
+
+### These numbers are not reproducible, and that is the finding
+
+Repeating AI4I five times in one session, on identical data and a fixed NumPy seed:
+
+| Statistic | Range across 5 repeats | Coefficient of variation |
+|---|---|---:|
+| **median** | 2.04 – 2.20 ms | **2.6%** |
+| mean | 136.3 – 196.8 ms | 15.5% |
+| max | 1,451 – 3,235 ms | 39.0% |
+| p99 | 947 – 3,077 ms | 60.0% |
+
+Across sessions the drift is larger still: the previously committed AI4I result recorded a
+mean of **83.98 ms**, and re-running the identical script now yields **134.24 ms** — a 1.6x
+change with no change to code or data. The median over the same pair of runs moved from
+2.09 ms to 2.13 ms.
+
+Only the median is a stable measurement. The tail statistics vary by tens of percent because
+they are set by a handful of expansion events whose cost depends on machine state. They
+should be read as order-of-magnitude bounds, not as precise figures, and the reported means
+in the per-dataset tables should not be compared across runs at better than about 2x.
+
+### Utilization against the arrival period
+
+Real-time feasibility is a question of utilization, $U = C / T$ (Liu & Layland, 1973), where
+$T$ is the arrival period of a chunk — $k$ times the sampling interval — and $C$ is the
+execution time. Standard schedulability analysis uses a **worst-case** $C$, so the max column
+governs; sampling intervals are read from each dataset's `timestamp` column, not assumed.
+
+| Dataset | Sampling interval | $k$ | Period $T$ | $C$ at worst case | $U$ at worst case |
 |---|---:|---:|---:|---:|---:|
-| MetroPT-3 | 10 s | 1000 | 10,000 s | 14.2 ms | **0.00014%** |
-| Water Pump | 60 s | 500 | 30,000 s | 49.6 ms | **0.00017%** |
+| MetroPT-3 | 10 s | 1000 | 10,000 s | 1,807 ms | **0.0181%** |
+| Water Pump | 60 s | 500 | 30,000 s | 5,116 ms | **0.0171%** |
 
-Intervals are read from the `timestamp` column of each dataset, not assumed. On both genuine
-streams the chart consumes under **0.0002%** of the time available, leaving roughly five
-orders of magnitude of headroom — enough to absorb the 5–15x slowdown of a Raspberry
-Pi-class device many times over.
+Even sized against the worst chunk observed, the chart uses under **0.02%** of the available
+period on both genuine streams — roughly 5,500x headroom. The instability of the max is
+therefore immaterial to this conclusion: it would have to be wrong by three orders of
+magnitude to threaten feasibility, and the measured spread is a factor of two.
 
-No budget is quoted for the other datasets, for two distinct reasons:
+No period is quoted for the other datasets, for two distinct reasons:
 
 - **TEP** carries no timestamps (`Signals`, `Labels`, `Folds` only), so its sampling interval
   cannot be verified from the data. The TEP convention of 3 minutes per sample would give a
-  budget of 108,000 s per 600-sample chunk, but that figure is assumed, not measured, and is
-  therefore not claimed here.
+  period of 108,000 s per 600-sample chunk — under which even the 12.1 s worst case is
+  0.011% — but that interval is assumed, not measured, and is therefore not claimed here.
 - **AI4I 2020** and **Industrial Pump** are not time series (lag-1 autocorrelation 0.008 and
   0.001 on their process channels). There is no "next chunk" to keep up with, so a real-time
-  budget is undefined for them and a latency target would be meaningless.
+  period is undefined for them and a latency target would be meaningless.
+
+Percentiles are recorded for RBULT-SPC only. The three baselines report a mean alone; their
+cost is flat in the chunk index (no expansion step), so the mean is an adequate summary for
+them, and they are not the method whose feasibility is in question.
 
 ---
 

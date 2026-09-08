@@ -399,7 +399,7 @@ Since $\text{FWER}_{\text{indep}} < \sum_{d=1}^D P(E_d) = \alpha_{\text{sys}}$, 
 \subsection{Asymptotic Complexity Analysis}
 \begin{itemize}
     \item \textbf{Space Complexity:} Strictly $O(D)$ algorithmic state ($3.23\text{ KB}$ for $D=34$), independent of stream length $N$.
-    \item \textbf{Time Complexity:} Amortized $O(1)$ per sample. On the two datasets with verifiable sampling intervals the chart consumes under $0.0002\%$ of the time before the next chunk arrives (Apple M1).
+    \item \textbf{Time Complexity:} Amortized $O(1)$ per sample. On the two datasets with verifiable sampling intervals the chart occupies under $0.02\%$ of the chunk arrival period even when sized against its \emph{worst} observed chunk (Apple M1).
 \end{itemize}
 
 
@@ -453,9 +453,13 @@ written.
 
 Latency is reported against the time until the next chunk arrives, $k$ times the sampling
 interval, read from each dataset's timestamps rather than assumed. On MetroPT-3
-(10\,s sampling, $k=1000$) the chart uses $0.00014\%$ of the $10{,}000$\,s budget, and on
-Water Pump (60\,s, $k=500$) $0.00017\%$ of $30{,}000$\,s --- roughly five orders of
-magnitude of headroom. TEP carries no timestamps, so no budget is claimed for it, and AI4I
+(10\,s sampling, $k=1000$) the worst observed chunk costs 1.81\,s against a
+{10{,}000}\,s period, a utilization of $0.0181\%$; on Water Pump
+(60\,s, $k=500$) 5.12\,s against {30{,}000}\,s, or
+$0.0171\%$. The per-chunk cost is heavily right-skewed --- the median
+chunk costs 5.8\,ms on MetroPT-3 against a mean of
+23.6\,ms --- so the mean is reported for continuity only, and feasibility
+is argued from the worst case. Either way the margin is over three orders of magnitude. TEP carries no timestamps, so no budget is claimed for it, and AI4I
 2020 and Industrial Pump are not time series, so a real-time budget is undefined for them.
 
 

@@ -239,13 +239,13 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
 
 | Evaluation Metric                | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Bootstrap | Proposed RBULT-SPC | Key Advantage / Discussion                                               |
 | -------------------------------- | :---------------------: | :-----------------: | :-----------------------------: | :----------------: | ------------------------------------------------------------------------ |
-| **Overall Coverage Rate (%)** ⭐  | 69.69% | 58.37% | 98.82% | **99.84%** | Non-Gaussian adaptive coverage; exceeds the 99% target |
-| **Sample-level FAR (%)** ⭐       | 30.31% | 41.63% | 1.18% | **0.16%** | Now **below** the Bonferroni target $\alpha_{\text{dim}} = 1\%$, not above |
+| **Overall Coverage Rate (%)** ⭐  | 69.69% | 58.37% | 98.82% | **99.76%** | Non-Gaussian adaptive coverage; exceeds the 99% target |
+| **Sample-level FAR (%)** ⭐       | 30.31% | 41.63% | 1.18% | **0.24%** | Now **below** the Bonferroni target $\alpha_{\text{dim}} = 1\%$, not above |
 | **Chunk-level FAR (%)**          | 100.00% | 100.00% | 0.00% | **0.00%** | 0 of the 6 in-control chunks alarm; matches the bootstrap baseline |
 | **ARL0 (In-Control Run Length)** | 0.00 | 0.00 | 6.00 | **6.00** | Now matches the bootstrap baseline                                       |
 | **ARL1 (Detection Delay)**       | 1.02 | 1.00 | 2.59 | **14.25** | Rises sharply under the alpha-driven filter — the cost of the wider interval |
 | **Peak Memory Footprint (KB)** ⭐ | 0.23 KB | 0.45 KB | 413.78 KB | **0.52 KB** | **Constant $O(D)$ RAM** (>99.88% memory reduction vs Full-History)       |
-| **Avg Latency per Chunk (ms)**   | 0.0137 ms | 0.2544 ms | 0.9205 ms | **83.9799 ms** | Measured on Apple M1; AI4I is not a stream, so no arrival period applies |
+| **Avg Latency per Chunk (ms)**   | 0.0137 ms | 0.2544 ms | 0.9205 ms | **134.2437 ms** | Measured on Apple M1; AI4I is not a stream, so no arrival period applies |
 The classical Shewhart chart sets static control limits based on the **Gaussian Normal Distribution ($\mathcal{N}(\mu, \sigma^2)$) assumption** using the famous **3-Sigma ($\pm 3\sigma$) rule**:
 
 $$\text{UCL} = \mu + 3\sigma$$ $$\text{Center Line (CL)} = \mu$$ $$\text{LCL} = \mu - 3\sigma$$
@@ -375,7 +375,7 @@ Below are the empirical benchmark results executed across 220,320 samples (441 c
 | **ARL0 (In-Control Run Length)** | 0.00 | 0.00 | 0.23 | **1.09** | **Highest In-Control Boundary Stability** |
 | **ARL1 (Detection Delay)** ⭐ | 1.00 | 1.00 | 1.00 | **2.40** | **Robust Detection Delay** (Avoids False Alarm Spam) |
 | **Peak Memory Footprint (KB)** ⭐ | 0.35 KB | 0.70 KB | 17,667.15 KB (~17.6 MB) | **0.98 KB** | **>99.99% RAM Reduction** (Strict $O(D)$ constant memory) |
-| **Avg Latency per Chunk (ms)** ⭐ | 0.2537 ms | 1.5417 ms | 48.4350 ms | **44.2674 ms** | **Low-latency Real-time Edge Streaming** (< 45 ms per batch) |
+| **Avg Latency per Chunk (ms)** ⭐ | 0.2537 ms | 1.5417 ms | 48.4350 ms | **44.2674 ms** | Mean over chunks; the distribution is right-skewed — see *Latency: the distribution, not the mean* |
 
 ---
 
@@ -417,7 +417,7 @@ Below are the empirical benchmark results executed across 1,740,000 samples (Mod
 | **ARL0 (In-Control Run Length)** | 0.00 | 0.00 | 0.00 | **0.08** | Highest In-Control Boundary Stability |
 | **ARL1 (Detection Delay)** ⭐ | 1.00 | 1.00 | 1.00 | **1.01** | **Fast Failure Alarm Response** |
 | **Peak Memory Footprint (KB)** ⭐ | 1.15 KB | 2.30 KB | 582.87 KB | **3.23 KB** | **Strict $O(D)$ Bounded RAM** (180x smaller than Sliding Bootstrap) |
-| **Avg Latency per Chunk (ms)** ⭐ | 2.2070 ms | 13.2681 ms | 13.0414 ms | **44.4370 ms** | **Low-latency Real-time Edge Streaming** (< 45 ms per batch) |
+| **Avg Latency per Chunk (ms)** ⭐ | 2.2070 ms | 13.2681 ms | 13.0414 ms | **44.4370 ms** | Mean over chunks; the distribution is right-skewed — see *Latency: the distribution, not the mean* |
 
 #### 4. TEP Mode 5 (Combined Extreme Stress Condition: 10/90 Mass Ratio, Maximum Production Rate)
 

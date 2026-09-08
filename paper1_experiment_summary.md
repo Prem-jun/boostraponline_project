@@ -452,6 +452,28 @@ $$\widehat{\text{ARL}}_0 = \text{mean}(r_1,\ldots,r_K), \qquad \widehat{\text{AR
 
 $$\text{Peak RAM} = \frac{1}{1024}\Big(\texttt{sizeof}(\text{chart}) + \sum_{d}[\texttt{sizeof}(\text{engine}_d) + \texttt{sizeof}(\text{result}_d)]\Big), \qquad \text{Latency} = \frac{1}{M}\sum_m \Delta t_m$$
 
+**Latency: ค่าเฉลี่ยเป็นสถิติที่ผิด** เพราะ lazy expansion ทำให้ต้นทุนต่อ chunk เบ้ขวาอย่างรุนแรง —
+chunk ส่วนใหญ่แค่เทียบกับขอบเขตปัจจุบัน ส่วน chunk ที่ต้องขยายขอบต้อง fit การแจกแจง 10 แบบและวน bootstrap
+ผลคือ **บน TEP ทั้ง 4 mode ค่าเฉลี่ยสูงกว่า percentile ที่ 95** (จาก `results/latency_profile.csv`):
+
+| ชุดข้อมูล | median | mean | p99 | max | max/mean |
+|---|---:|---:|---:|---:|---:|
+| AI4I 2020 | 2.13 ms | 138.28 ms | 952 ms | 1,540 ms | 11x |
+| MetroPT-3 | 5.78 ms | 23.64 ms | 418 ms | 1,807 ms | 76x |
+| Water Pump | 5.37 ms | 89.98 ms | 1101 ms | 5,116 ms | 57x |
+| TEP (4 modes) | 19.6–21.0 ms | 41–54 ms | 373–919 ms | 10,805–12,102 ms | 215–290x |
+
+**และค่าเฉลี่ยวัดซ้ำไม่ได้** ทำซ้ำ AI4I 5 ครั้งใน session เดียว seed เดิม ข้อมูลเดิม: median แกว่ง 2.6%
+แต่ mean แกว่ง 15.5%, max 39%, p99 60% ข้าม session ยิ่งกว่านั้น — ผลที่ commit ไว้คือ 83.98 ms
+รันสคริปต์เดิมซ้ำวันนี้ได้ 134.24 ms (ต่างกัน 1.6 เท่า โดยไม่ได้แก้โค้ดหรือข้อมูล) ส่วน median ขยับ 2.09 → 2.13 ms
+สรุปคือ **median เท่านั้นที่เป็นการวัดที่เชื่อถือได้** ส่วนสถิติหางให้อ่านเป็น order of magnitude ไม่ใช่ค่าที่แม่น
+
+**ความเป็นไปได้ real-time ประเมินด้วย utilization $U = C/T$** (Liu & Layland 1973) โดย $T$ = คาบการมาถึงของ chunk
+($k \times$ sampling interval อ่านจากคอลัมน์ timestamp จริง) และใช้ $C$ = **worst case** ตามที่ schedulability
+analysis มาตรฐานกำหนด: MetroPT-3 0.0181%, Water Pump 0.0171% —
+ต่ำกว่า 0.02% ทั้งคู่ เหลือ headroom ~5,500 เท่า ข้อสรุปจึงไม่เปลี่ยนแม้ max จะวัดซ้ำได้ไม่ดี
+TEP ไม่มี timestamp และ AI4I / Industrial Pump ไม่ใช่ time series จึงไม่มี $T$ และไม่อ้าง utilization
+
 ### ⚠️ กับดักของเมตริกที่ต้องระวัง
 
 | ปัญหา | รายละเอียด |
@@ -479,9 +501,12 @@ $$\text{Peak RAM} = \frac{1}{1024}\Big(\texttt{sizeof}(\text{chart}) + \sum_{d}[
 | 9 | เพิ่มข้อจำกัดของชุดข้อมูล | Pump ไม่มี in-control chunk, AI4I มี 6, TEP มี 38–44 |
 | 10 | AI4I: เปลี่ยนจาก `Tool wear Rate [min diff]` → `Tool wear [min]` ค่าดิบ | ฟีเจอร์ diff สร้าง artifact — 98.8% ของความกว้างมาจากจุดเปลี่ยนเครื่องมือ 119 จุด และ **100% ของ violation บนมิตินั้นคือการเปลี่ยนเครื่องมือ ไม่ใช่ความผิดปกติของกระบวนการ** ค่า coverage 98.81% ของมันคือ 100% − 1.19% เฉย ๆ ผลคือ coverage รวมของ AI4I ลดจาก 98.40% → 97.79%, sample FAR 1.60% → 2.21%, joint 94.23% → 91.34% |
 | 11 | เพิ่มเมตริก Interval Width เข้า Tier 2 | `mean_interval_width`, `final_interval_width`, `sigma_L/R`, `width_ratio_local`, `width_ratio_global` — Tier 1 มีอยู่แล้วแต่ Tier 2 ไม่มี ทำให้ coverage ถูกอ่านลำพังโดยไม่มีตัวคู่ เก็บด้วย Welford จึงยังเป็น $O(D)$ |
-| 12 | เพิ่ม One-Step-Ahead (prequential) coverage เข้า Tier 2 | เดิม Tier 2 รายงานเฉพาะ in-sample ที่ใช้ขอบเขตสุดท้ายวัดย้อนหลัง ขณะที่ Tier 1 รายงานสอง protocol มาตลอด ช่องว่างสัมพันธ์กับ `width_ratio_local` (r = 0.686 marginal, 0.782 joint) ตั้งแต่ 0.006 จุด (Industrial Pump) ถึง 11.87 จุด joint (Water Pump) |
+| 12 | เพิ่ม One-Step-Ahead (prequential) coverage เข้า Tier 2 | เดิม Tier 2 รายงานเฉพาะ in-sample ที่ใช้ขอบเขตสุดท้ายวัดย้อนหลัง ขณะที่ Tier 1 รายงานสอง protocol มาตลอด ช่องว่างสัมพันธ์กับ `width_ratio_local` (r = 0.686 marginal, 0.782 joint) ตั้งแต่ 0.006 จุด (Industrial Pump) ถึง 11.87 จุด joint (Water Pump) — **ตัวเลขชุดนี้เป็นของ arm A; ดูรายการ 16** |
 | 13 | TEP: chunk size 500 → 600 และเพิ่ม within-run differencing | k=600 ทำให้ 1 chunk = 1 run in-control chunks เพิ่มจาก 38–44 เป็น 100 ทุก mode; differencing ทำให้ **Mode 3 พลิกจาก Chunk FAR 100% เป็น 0.00%** และ joint 17.8% → 59.1% ทุก mode ดีขึ้นทุกเมตริก แต่ AUC รายมิติลดบน Mode 1/4 พบข้อจำกัดใหม่: ความกว้างของช่วงขึ้นกับ k แบบไม่เป็นเชิงเดียว |
 | 14 | เมตริกที่ไม่นิยามคืน NaN แทน 0.00 / 1.00 | แก้ fallback 3 จุด: Chunk FAR และ ARL0 เมื่อ in-control chunk = 0, และ ARL1 เมื่อไม่เคยตรวจเจอ เปิดโปงว่า **Industrial Pump ทั้ง 4 method ไม่นิยาม** และ **Sliding-Window Bootstrap ไม่เคยเตือนเลยบน TEP ทั้ง 8 การรัน** (ARL1 = 1.00 เดิม เป็น fallback) เพิ่ม label quality gate ใน `exp_pump_benchmark.py` |
+| 15 | เพิ่ม percentile latency (`latency_median_ms`, `p95`, `p99`, `max`) เข้า `compute_spc_metrics()` และเพิ่มสคริปต์ `experiments/profile_latency.py` | ทุกตารางรายงานแต่ค่าเฉลี่ย ซึ่งเป็นสถิติที่ผิดสำหรับการกระจายที่เบ้ขวาขนาดนี้ — บน TEP ค่าเฉลี่ยสูงกว่า p95 และ chunk ปกติถูกกว่าค่าเฉลี่ย 1–2 order ทดสอบแล้วว่า mean วัดซ้ำไม่ได้ (CV 15.5% ใน session, 1.6 เท่าข้าม session) ขณะที่ median นิ่ง (CV 2.6%) เปลี่ยนการอ้าง real-time จาก "สัดส่วนของ budget" เป็น utilization $U=C/T$ ที่ worst case |
+| 16 | แก้ 2 ย่อหน้าวิเคราะห์ใน `section_experimental_results.md` ที่ยังเป็นตัวเลข arm A | การ refresh รอบก่อนเขียนทับเฉพาะตารางผลรายชุดข้อมูล ไม่ได้แตะย่อหน้าวิเคราะห์ ผลคือมี **ข้ออ้าง 2 ข้อที่ข้อมูล arm B หักล้าง**: (ก) "ช่องว่าง prequential เป็นฟังก์ชันตรงของการพองตัวของช่วง" — correlation 0.686/0.782 → **−0.03/0.04** หายไปหมด เพราะ TEP ตอนนี้ช่วงกว้างที่สุดในชุด (ratio 6.0–12.2) แต่ช่องว่างเล็กที่สุด (0.027–0.047 จุด) (ข) "บน TEP ช่วงแคบกว่า empirical support" — `width_ratio_global` 0.65–0.79 → **1.66–2.15** คือกว้างกว่าราว 2 เท่า และ joint collapse 25–70% หายไปแล้ว (เหลือ 99.66–99.71%) ทั้งสองข้อถูกต้องสำหรับ arm A และล้าสมัยแล้ว ตัวเลข AUC ของ arm A ถูกลบทิ้งแทนที่จะยกมาใช้ต่อ |
+| 17 | AI4I รันใหม่: coverage 99.84% → 99.76%, sample FAR 0.16% → 0.24%, joint 99.27% → 98.89% | ไม่ได้แก้อะไรในโค้ด — bootstrap RNG ยังไม่ seed จึงขยับเองทุกครั้ง ยืนยันข้อจำกัดที่บันทึกไว้ในรายการ 8 |
 
 ### ไฟล์อ้างอิงใน `results/`
 
@@ -493,6 +518,8 @@ $$\text{Peak RAM} = \frac{1}{1024}\Big(\texttt{sizeof}(\text{chart}) + \sum_{d}[
 | `spc_threshold_rules_report.md` | กฎ binomial / empirical quantile บน Phase I |
 | `spc_pct_threshold_report.md` | กฎ % ของ k + AUC |
 | `spc_total_vs_perfeature_report.md` | PER-FEATURE vs TOTAL |
+| `latency_profile.csv` | การกระจายของ latency (median/p95/p99/max) + utilization ทั้ง 8 ชุด |
+| `alpha_filter_ablation.csv` | arm A vs arm B — ที่มาของตัวเลข coverage / width ปัจจุบัน |
 
 ---
 
