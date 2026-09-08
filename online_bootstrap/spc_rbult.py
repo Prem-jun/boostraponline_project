@@ -69,7 +69,9 @@ class RBULTControlChart:
                  alpha_driven_filter: bool = True,
                  alpha_filter_basis: str = 'z',
                  quantile_subsample: int = 10,
-                 quantile_min_per_chunk: int = 64):
+                 quantile_min_per_chunk: int = 64,
+                 allow_contraction: bool = False,
+                 contract_every_chunk: bool = False):
         """Initialize the RBULT Control Chart engine.
 
         Args:
@@ -89,6 +91,14 @@ class RBULTControlChart:
                 chunk so the rejected fraction equals alpha_dim, making the Bonferroni
                 correction control the interval. Set False for the original behaviour, a
                 fixed 3.0, under which alpha_dim has no effect on the limits at all.
+            allow_contraction: If True, let the tail bootstrap move a boundary inward.
+                The bootstrap already produces inward estimates; two clamps in
+                _run_expansion_loop discard them, so boundaries are monotone by
+                construction. Off by default -- this is an ablation, not a fix.
+            contract_every_chunk: If True, run the tail estimation on every chunk rather
+                than only on chunks that expanded. Without this, allow_contraction can
+                only partly undo the same chunk's own expansion and can never contract
+                during a quiet stretch. Costs a histogram and a distribution fit per chunk.
             difference: If True, first-order difference each dimension as chunks arrive,
                 carrying one scalar of state per feature so the transform stays O(D).
                 Pass new_sequence=True to update_chunk() at boundaries where the process
@@ -215,6 +225,10 @@ class RBULTControlChart:
         for feat in features:
             eng = BootstrapOnline()
             eng.set_online(minmax_flag=minmax_flag)
+            # Contraction ablation. Defaults are False, so the chart behaves exactly as
+            # before unless a caller opts in; see BootstrapOnline for what each does.
+            eng.allow_contraction = allow_contraction
+            eng.contract_every_chunk = contract_every_chunk
             self.engines[feat] = eng
 
             res = ResBootstrap()

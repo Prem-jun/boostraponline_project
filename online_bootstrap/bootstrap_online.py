@@ -81,6 +81,21 @@ class BootstrapOnline:
     nboost: int = 0
     dist_list: List[str] = field(default_factory=list)
 
+    # ---- contraction ablation; every default preserves existing behaviour ---- #
+    # The tail bootstrap already returns inward estimates sometimes, and two
+    # explicit clamps in _run_expansion_loop discard them ("Prevent shrinking").
+    # allow_contraction removes those clamps, so a boundary may move inward.
+    allow_contraction: bool = False
+    # _run_expansion_loop only runs on chunks that already expanded, so with
+    # allow_contraction alone a boundary can only partly undo the SAME chunk's
+    # expansion -- never contract during a quiet stretch. This runs the loop on
+    # every chunk, which is what makes contraction a real mechanism rather than
+    # a correction. Costly: the histogram and distribution fit run every chunk.
+    contract_every_chunk: bool = False
+    # Contraction can make the convergence test oscillate instead of settling,
+    # so the loop needs a hard cap. Applies regardless of the flags above.
+    max_expansion_iters: int = 50
+
     # ------------------------------------------------------------------ #
     #                             State                                    #
     # ------------------------------------------------------------------ #
@@ -197,7 +212,7 @@ class BootstrapOnline:
 
         # Step 6: If any boundary changed → compute histogram & run expansion loop
         expansion = False
-        if expand_min or expand_max:
+        if expand_min or expand_max or self.contract_every_chunk:
             # Augment data with previous tail data if cumulative left-right mode
             if cum_left_right:
                 new_data_chunk = new_data_chunk + self.min_list + self.max_list
@@ -540,7 +555,11 @@ class BootstrapOnline:
         # -------------------------------------------------------------- #
         #  Iterative expansion: bootstrap boundaries until convergence     #
         # -------------------------------------------------------------- #
+        iters = 0
         while dif_expand is True:
+            iters += 1
+            if iters > self.max_expansion_iters:
+                break
             expandL = self.exp_l
             expandR = self.exp_r
 
@@ -568,8 +587,8 @@ class BootstrapOnline:
                             minmax_boost=self.minmax_boost,
                             prob=False
                         )
-                        # Prevent shrinking
-                        if self.exp_r < expandR:
+                        # Prevent shrinking (unless the contraction ablation is on)
+                        if not self.allow_contraction and self.exp_r < expandR:
                             self.exp_r = expandR
                         expand = True
                         expansion = True
@@ -601,8 +620,8 @@ class BootstrapOnline:
                             minmax_boost=self.minmax_boost,
                             prob=False
                         )
-                        # Prevent expanding in wrong direction
-                        if self.exp_l > expandL:
+                        # Prevent expanding in wrong direction (unless ablating)
+                        if not self.allow_contraction and self.exp_l > expandL:
                             self.exp_l = expandL
                         expand = True
                         expansion = True
