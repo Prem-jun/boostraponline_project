@@ -386,7 +386,7 @@ Water Pump and MetroPT-3 sit above 1.0 and show the opposite behaviour.
 2. **Sample-level False Alarm Rate (Sample FAR %):** The empirical probability of a single sample point triggering a false out-of-bounds flag during normal in-control operations. Controlled strictly by FWER Bonferroni/Šidák adjustments.
 3. **Chunk-level False Alarm Rate (Chunk FAR %):** The percentage of normal in-control streaming chunks that incorrectly trigger an alarm because some dimension's sample-level violations meet or exceed $C_{\text{thresh}}$. **Must be read together with a detection count** — a detector that never alarms scores a perfect 0.00%.
 4. **Average Run Length 0 ($\text{ARL}_0$):** The expected number of continuous in-control chunks processed before a false alarm is triggered. Higher $\text{ARL}_0$ indicates superior boundary stability. If $\text{ARL}_0$ is very low (e.g., $\text{ARL}_0 = 0.00$ or $0.05$), operators receive continuous false alarms, leading to "alarm fatigue" where ture fault alerts are eventually ignored.
-5. **Average Run Length 1 ($\text{ARL}_1$):** The average number of chunks elapsed from the onset of a true fault/out-of-control state until an alarm is triggered. $\text{ARL}_1 = 1.0$ indicates instant zero-delay failure detection. If **$\text{ARL}_1 = 1.0$ (Gold Standard / Instant Detection):** The alarm is triggered **immediately on the very first chunk** after the failure occurs (0-delay response).
+5. **Average Run Length 1 ($\text{ARL}_1$):** The average number of chunks from the onset of a true out-of-control state until an alarm fires. Lower is better, but it cannot be read alone: a chart that alarms almost constantly scores near 1.0 by coincidence, and one that never alarms returns NaN. Always read it together with a chunk-level false alarm rate and a detection count.
 6. **Peak Memory Footprint (KB):** The **algorithmic state** — boundary pair and accumulators per feature — measured with `sys.getsizeof`. It is constant in $N$, demonstrating $O(D)$ spatial complexity, but it is not the program's memory footprint: the process resident set with the Python scientific stack loaded is 142.4 MB, about 44,000x larger. See *Measurement platform and what the memory figure means*.
 7. **Avg Latency per Chunk (ms):** Wall-clock execution time per chunk, averaged over $M$ chunks, measured on an Apple M1. Real-time feasibility is assessed as the share of the budget until the next chunk arrives, not against a fixed millisecond threshold. Nothing here was measured on embedded hardware.
 ---
@@ -537,13 +537,13 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
 
 | Evaluation Metric                | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Bootstrap | Proposed RBULT-SPC | Key Advantage / Discussion                                               |
 | -------------------------------- | :---------------------: | :-----------------: | :-----------------------------: | :----------------: | ------------------------------------------------------------------------ |
-| **Overall Coverage Rate (%)** ⭐  |         69.69%          |       58.37%        |             98.82%              |     **97.79%**     | **Non-Gaussian Adaptive Coverage** (Matches theoretical 99% target)      |
-| **Sample-level FAR (%)** ⭐       |         30.31%          |       41.63%        |              1.18%              |     **2.21%**      | Above the Bonferroni target $\alpha_{\text{dim}} = 1\%$ by a factor of 2.2 |
-| **Chunk-level FAR (%)**          |         100.00%         |       100.00%       |            **0.00%**            |       66.67%       | Bootstrap baseline leads; RBULT-SPC does **not** lead on this metric (4/6 chunks) |
-| **ARL0 (In-Control Run Length)** |          0.00           |        0.00         |            **6.00**             |        0.50        | Bootstrap baseline is more stable in control                             |
-| **ARL1 (Detection Delay)**       |          1.02           |        1.00         |              2.59               |        1.29        | Read with detection count; ARL1 near 1.0 can also mean *never detected*  |
+| **Overall Coverage Rate (%)** ⭐  |         69.69%          |       58.37%        |             98.82%              |     **99.84%**     | Non-Gaussian adaptive coverage; exceeds the 99% target |
+| **Sample-level FAR (%)** ⭐       |         30.31%          |       41.63%        |              1.18%              |     **0.16%**      | 0.16% against a Bonferroni target of 1% — now **below** it, not above |
+| **Chunk-level FAR (%)**          |         100.00%         |       100.00%       |            0.00%            |       **0.00%**       | 0 of the 6 in-control chunks alarm |
+| **ARL0 (In-Control Run Length)** |          0.00           |        0.00         |            6.00             |        **6.00**        | Now matches the bootstrap baseline |
+| **ARL1 (Detection Delay)**       |          1.02           |        1.00         |              2.59               |        **14.25**        | Rises sharply under the alpha-driven filter — the cost of the wider interval |
 | **Peak Memory Footprint (KB)** ⭐ |         0.23 KB         |       0.45 KB       |            413.78 KB            |    **0.52 KB**     | **Constant $O(D)$ RAM** (>99.88% memory reduction vs Full-History)       |
-| **Avg Latency per Chunk (ms)**   |        0.0140 ms        |      0.2573 ms      |            0.9389 ms            |   **37.2888 ms**   | Measured on Apple M1; AI4I is not a stream, so no budget applies                 |
+| **Avg Latency per Chunk (ms)**   |        0.0137 ms        |      0.2544 ms      |            0.9205 ms            |   **83.9799 ms**   | Measured on Apple M1; AI4I is not a stream, so no arrival period applies |
 
 ---
 
@@ -551,18 +551,18 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
 
 1. **Parametric Collapse vs. Non-Gaussian Adaptive Coverage:**
    * Classical 3-sigma Shewhart and EWMA control charts rely strictly on Gaussian normality assumptions ($\mathcal{N}(\mu, \sigma^2)$). On non-Gaussian telemetry ($D=5$ sensor channels: `Air temp`, `Process temp`, `Rotational speed`, `Torque`, `Tool wear rate`), Shewhart coverage drops to **69.69%** (Sample FAR **30.31%**) and EWMA coverage collapses to **58.37%** (Sample FAR **41.63%**), both producing **100.00% Chunk FAR** (false alarm spam on every single batch).
-   * Proposed **RBULT-SPC** achieves **97.79% Overall Coverage** with a Sample-level FAR of **2.21%**, which is $2.2\times$ the theoretical Bonferroni target ($\alpha_{\text{dim}} = 1.0\%$, Target Coverage = $99.00\%$) — it does not attain the nominal level on this dataset.
+   * Proposed **RBULT-SPC** achieves **99.84% Overall Coverage** with a Sample-level FAR of **0.16%**. With the alpha-driven filter the per-dimension rate now sits *below* the Bonferroni target of $\alpha_{\text{dim}} = 1.0\%$ rather than above it — conservative rather than anti-conservative, but still not calibrated.
 
 2. **Batch False Alarm Reduction & Boundary Stability ($\text{ARL}_0$):**
-   * Under the scale-free threshold $C_{\text{thresh}} = 5$, RBULT-SPC records a Chunk-level FAR of **66.67%** (4 of the 6 in-control chunks), while the Full-History Bootstrap records **0.00%**. RBULT-SPC does **not** lead on this metric here; the parametric baselines remain trapped at 100.00%.
+   * Under the scale-free threshold $C_{\text{thresh}} = 5$, RBULT-SPC records a Chunk-level FAR of **0.00%** (0 of the 6 in-control chunks), matching the Full-History Bootstrap. The parametric baselines remain trapped at 100.00%.
    * With only 6 in-control chunks this metric carries very little statistical weight and should not be used to rank methods on this dataset.
 
 3. **Detection Delay ($\text{ARL}_1$) & Memory Footprint ($O(D)$ RAM):**
-   * RBULT-SPC records a detection response delay of $\text{ARL}_1 = 1.29$ chunks while discarding past raw data chunks immediately after tail updating.
+   * Detection delay rises to $\text{ARL}_1 = 14.25$ chunks, against $2.59$ for the bootstrap baseline. This is the cost of the wider interval the alpha-driven filter produces, and it is the principal drawback of the configuration.
    * Memory storage is strictly constant at **0.52 KB** ($O(D)$ spatial complexity), achieving a **>99.88% RAM reduction** compared to Full-History Bootstrap (413.78 KB).
 
 4. **Real-time Edge Execution Speed:**
-   * Average execution time per 100-sample chunk is **35.52 ms** for RBULT-SPC, on an Apple M1. AI4I is not a time series, so there is no arrival rate to keep up with and no real-time budget to compare against.
+   * Average execution time per 100-sample chunk is **83.98 ms** for RBULT-SPC, on an Apple M1. AI4I is not a time series, so there is no arrival rate to keep up with and no real-time budget to compare against.
 
 ---
 
@@ -572,13 +572,13 @@ Below are the empirical benchmark results executed across 1,516,948 samples (1,5
 
 | Evaluation Metric                | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Bootstrap | Proposed RBULT-SPC | Key Advantage / Discussion                                                 |
 | -------------------------------- | :---------------------: | :-----------------: | :-----------------------------: | :----------------: | -------------------------------------------------------------------------- |
-| **Overall Coverage Rate (%)** ⭐  |         77.68%          |       51.01%        |             98.76%              |     **98.90%**     | **High Interval Estimation Accuracy** (Matches 99.0% gold standard)        |
-| **Sample-level FAR (%)** ⭐       |         22.32%          |       48.99%        |              1.24%              |     **1.10%**      | **Controlled at 1.10%** (Matches Bonferroni $\alpha_{\text{dim}} = 1.0\%$) |
-| **Chunk-level FAR (%)**          |         99.46%          |       100.00%       |            **8.23%**            |       25.24%       | Bootstrap baseline leads; RBULT-SPC second among non-parametric methods    |
-| **ARL0 (In-Control Run Length)** |          0.01           |        0.00         |            **11.06**            |        2.95        | Bootstrap baseline is more stable in control                               |
-| **ARL1 (Detection Delay)**       |          1.00           |        1.00         |              1.55               |        5.25        | Read with detection count; ARL1 near 1.0 can also mean *never detected*    |
+| **Overall Coverage Rate (%)** ⭐  |         77.68%          |       51.01%        |             98.76%              |     **99.86%**     | Highest interval coverage of the four methods |
+| **Sample-level FAR (%)** ⭐       |         22.32%          |       48.99%        |              1.24%              |     **0.14%**      | Below the Bonferroni target of 0.714% rather than at it |
+| **Chunk-level FAR (%)**          |         99.46%          |       100.00%       |            8.23%            |       **2.29%**       | RBULT-SPC now lowest among the four |
+| **ARL0 (In-Control Run Length)** |          0.01           |        0.00         |            11.06            |        **41.37**        | RBULT-SPC now the most stable in control |
+| **ARL1 (Detection Delay)**       |          1.00           |        1.00         |              1.55               |        **7.00**        | Read with a detection count; a baseline ARL1 near 1.0 can also mean *never detected* |
 | **Peak Memory Footprint (KB)** ⭐ |         0.35 KB         |       0.70 KB       |     90,932.70 KB (~90.9 MB)     |    **0.70 KB**     | **>99.999% RAM Reduction** (Strict $O(D)$ constant memory)                 |
-| **Avg Latency per Chunk (ms)** ⭐ |        0.2152 ms        |      1.7616 ms      |           155.1839 ms           |   **5.2432 ms**    | **30x Speedup vs Full-History** (Amortized real-time stream execution)     |
+| **Avg Latency per Chunk (ms)** ⭐ |        0.1137 ms        |      1.3124 ms      |           152.3403 ms           |   **15.1581 ms**    | 10x faster than full-history; 0.00015% of the 10,000 s arrival period |
 
 ---
 
@@ -586,7 +586,7 @@ Below are the empirical benchmark results executed across 1,516,948 samples (1,5
 
 1. **High Interval Coverage & Non-Gaussian Tail Adaptation:**
    * On ultra-long time-series compressor signals ($1,516,948$ samples), parametric Shewhart and EWMA charts collapse severely due to non-Gaussian pressure/current variations, yielding **22.32%** and **48.99% Sample FAR**, respectively.
-   * Proposed **RBULT-SPC** achieves **98.90% Overall Coverage** and controls Sample-level FAR strictly at **1.10%**, perfectly matching the theoretical Bonferroni target ($\alpha_{\text{dim}} = 1.0\%$).
+   * Proposed **RBULT-SPC** achieves **99.86% Overall Coverage** at a Sample-level FAR of **0.14%**, which is below the Bonferroni target of $\alpha_{\text{dim}} = 0.714\%$ rather than at it.
 
 2. **Extreme Memory Explosion Prevention (>99.999% RAM Reduction):**
    * Baseline Full-History Bootstrap accumulates all $1,516,948$ past observations in RAM across 7 channels, causing memory to explode to **90,932.70 KB (~90.9 MB)**. On a memory-constrained host this is what eventually exhausts RAM, whereas RBULT's state does not grow with $N$ at all.
@@ -597,7 +597,7 @@ Below are the empirical benchmark results executed across 1,516,948 samples (1,5
    * **Lazy Boundary Expansion Mechanism:** Distribution re-fitting and tail bootstrapping are triggered only when incoming chunk min/max values exceed existing bounds ($L_d, R_d$). Because steady-state compressor operations remain within established bounds for $>97\%$ of stream chunks, computational cost is amortized across $1,517$ chunks, achieving **Averaged $O(1)$ Time Complexity**.
 
 4. **True Failure Detection vs. False Alarm Suppression:**
-   * When true air leak failures occurred (across company-reported failure windows), compressor pressure (`TP2`, `TP3`) dropped sharply while motor current (`Motor_current`) spiked out of bounds. RBULT-SPC successfully triggered Out-of-Control Alarms with a robust response delay ($\text{ARL}_1 = 5.25$ chunks), while suppressing false alarms during in-control steady-state operations.
+   * When true air leak failures occurred (across company-reported failure windows), compressor pressure (`TP2`, `TP3`) dropped sharply while motor current (`Motor_current`) spiked out of bounds. RBULT-SPC successfully triggered Out-of-Control Alarms with a robust response delay ($\text{ARL}_1 = 7.00$ chunks), while suppressing false alarms during in-control steady-state operations.
 
 
 

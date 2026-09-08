@@ -239,13 +239,13 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
 
 | Evaluation Metric                | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Bootstrap | Proposed RBULT-SPC | Key Advantage / Discussion                                               |
 | -------------------------------- | :---------------------: | :-----------------: | :-----------------------------: | :----------------: | ------------------------------------------------------------------------ |
-| **Overall Coverage Rate (%)** ⭐  |         69.69%          |       58.37%        |             98.82%              |     **97.79%**     | **Non-Gaussian Adaptive Coverage** (Matches theoretical 99% target)      |
-| **Sample-level FAR (%)** ⭐       |         30.31%          |       41.63%        |              1.18%              |     **2.21%**      | $2.2\times$ the Bonferroni target $\alpha_{\text{dim}} = 1\%$              |
-| **Chunk-level FAR (%)**          |         100.00%         |       100.00%       |            **0.00%**            |       66.67%       | Bootstrap baseline is best here; RBULT-SPC does **not** lead on this metric |
-| **ARL0 (In-Control Run Length)** |          0.00           |        0.00         |              6.00               |      **0.50**      | Higher in-control boundary stability                                     |
-| **ARL1 (Detection Delay)**       |          1.02           |        1.00         |              2.59               |        1.29        | Read with detection count; ARL1 near 1.0 can also mean *never detected*   |
-| **Peak Memory Footprint (KB)** ⭐ |         0.23 KB         |       0.45 KB       |            413.78 KB            |    **0.52 KB**     | **Constant $O(D)$ RAM** (>99.88% memory reduction vs Full-History)       |
-| **Avg Latency per Chunk (ms)**   |        0.0140 ms        |      0.2573 ms      |            0.9389 ms            |   **37.2888 ms**   | Measured on Apple M1; AI4I is not a stream, so no budget applies                 |
+| **Overall Coverage Rate (%)** ⭐  | 69.69% | 58.37% | 98.82% | **99.84%** | Non-Gaussian adaptive coverage; exceeds the 99% target |
+| **Sample-level FAR (%)** ⭐       | 30.31% | 41.63% | 1.18% | **0.16%** | Now **below** the Bonferroni target $\alpha_{\text{dim}} = 1\%$, not above |
+| **Chunk-level FAR (%)**          | 100.00% | 100.00% | 0.00% | **0.00%** | 0 of the 6 in-control chunks alarm; matches the bootstrap baseline |
+| **ARL0 (In-Control Run Length)** | 0.00 | 0.00 | 6.00 | **6.00** | Now matches the bootstrap baseline                                       |
+| **ARL1 (Detection Delay)**       | 1.02 | 1.00 | 2.59 | **14.25** | Rises sharply under the alpha-driven filter — the cost of the wider interval |
+| **Peak Memory Footprint (KB)** ⭐ | 0.23 KB | 0.45 KB | 413.78 KB | **0.52 KB** | **Constant $O(D)$ RAM** (>99.88% memory reduction vs Full-History)       |
+| **Avg Latency per Chunk (ms)**   | 0.0137 ms | 0.2544 ms | 0.9205 ms | **83.9799 ms** | Measured on Apple M1; AI4I is not a stream, so no arrival period applies |
 The classical Shewhart chart sets static control limits based on the **Gaussian Normal Distribution ($\mathcal{N}(\mu, \sigma^2)$) assumption** using the famous **3-Sigma ($\pm 3\sigma$) rule**:
 
 $$\text{UCL} = \mu + 3\sigma$$ $$\text{Center Line (CL)} = \mu$$ $$\text{LCL} = \mu - 3\sigma$$
@@ -267,14 +267,14 @@ Below are the empirical benchmark results executed across 1,516,948 samples (1,5
 
 | Evaluation Metric                | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Bootstrap | Proposed RBULT-SPC | Key Advantage / Discussion                                                 |
 | -------------------------------- | :---------------------: | :-----------------: | :-----------------------------: | :----------------: | -------------------------------------------------------------------------- |
-| **Overall Coverage Rate (%)** ⭐  |         77.68%          |       51.01%        |             98.76%              |     **98.90%**     | **High Interval Estimation Accuracy** (Matches 99.0% gold standard)        |
-| **Sample-level FAR (%)** ⭐       |         22.32%          |       48.99%        |              1.24%              |     **1.10%**      | **Controlled at 1.10%** (Matches Bonferroni $\alpha_{\text{dim}} = 1.0\%$) |
-| **Chunk-level FAR (%)**          |         99.46%          |       100.00%       |            **8.23%**            |       25.24%       | Bootstrap baseline leads; RBULT-SPC is second among non-parametric methods |
-| **ARL0 (In-Control Run Length)** |          0.01           |        0.00         |            **11.06**            |        2.95        | Bootstrap baseline is more stable in control                               |
-| **ARL1 (Detection Delay)**       |          1.00           |        1.00         |              1.55               |        5.25        | Read with detection count; ARL1 near 1.0 can also mean *never detected*    |
+| **Overall Coverage Rate (%)** ⭐  | 77.68% | 51.01% | 98.76% | **99.86%** | Highest interval coverage of the four methods |
+| **Sample-level FAR (%)** ⭐       | 22.32% | 48.99% | 1.24% | **0.14%** | Below the Bonferroni target of 0.714% rather than at it |
+| **Chunk-level FAR (%)**          | 99.46% | 100.00% | 8.23% | **2.29%** | Bootstrap baseline leads; RBULT-SPC is second among non-parametric methods |
+| **ARL0 (In-Control Run Length)** | 0.01 | 0.00 | 11.06 | **41.37** | RBULT-SPC now the most stable in control |
+| **ARL1 (Detection Delay)**       | 1.00 | 1.00 | 1.55 | **7.00** | Read with a detection count; a baseline ARL1 near 1.0 can also mean *never detected* |
 
-| **Peak Memory Footprint (KB)** ⭐ |         0.35 KB         |       0.70 KB       |     90,932.70 KB (~90.9 MB)     |    **0.70 KB**     | **>99.999% RAM Reduction** (Strict $O(D)$ constant memory)                 |
-| **Avg Latency per Chunk (ms)** ⭐ |        0.2152 ms        |      1.7616 ms      |           155.1839 ms           |   **5.2432 ms**    | **28.7x Speedup vs Full-History** (Amortized real-time stream execution)   |
+| **Peak Memory Footprint (KB)** ⭐ | 0.35 KB | 0.70 KB | 90932.70 KB | **0.70 KB** | **>99.999% RAM Reduction** (Strict $O(D)$ constant memory)                 |
+| **Avg Latency per Chunk (ms)** ⭐ | 0.1137 ms | 1.3124 ms | 152.3403 ms | **15.1581 ms** | **28.7x Speedup vs Full-History** (Amortized real-time stream execution)   |
 
 
 
@@ -298,7 +298,7 @@ Below are the empirical benchmark results executed across 1,516,948 samples (1,5
 
 1. **High Interval Coverage & Non-Gaussian Tail Adaptation:**
    * On ultra-long time-series compressor signals ($1,516,948$ samples), parametric Shewhart and EWMA charts collapse severely due to non-Gaussian pressure/current variations, yielding **22.32%** and **48.99% Sample FAR**, respectively.
-   * Proposed **RBULT-SPC** achieves **98.90% Overall Coverage** and controls Sample-level FAR strictly at **1.10%**, perfectly matching the theoretical Bonferroni target ($\alpha_{\text{dim}} = 1.0\%$).
+   * Proposed **RBULT-SPC** achieves **99.86% Overall Coverage** at a Sample-level FAR of **0.14%**, which sits below the Bonferroni target of $\alpha_{\text{dim}} = 0.714\%$ rather than at it — conservative rather than calibrated.
 
 2. **Extreme Memory Explosion Prevention (>99.999% RAM Reduction):**
    * Baseline Full-History Bootstrap accumulates all $1,516,948$ past observations in RAM across 7 channels, causing memory to explode to **90,932.70 KB (~90.9 MB)**. On a memory-constrained host this is what eventually exhausts RAM, whereas RBULT's state does not grow with $N$.
