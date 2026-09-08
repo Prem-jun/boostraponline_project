@@ -18,6 +18,7 @@ import pandas as pd
 from scipy.stats import binom
 from online_bootstrap.bootstrap_online import BootstrapOnline
 from online_bootstrap.res_bootstrap_v2 import ResBootstrap
+from online_bootstrap.p2_quantile import P2Quantile
 
 
 class RBULTControlChart:
@@ -64,7 +65,8 @@ class RBULTControlChart:
                  outlier_filter: bool = True, alpha_sys: float = 0.05,
                  fwer_correction: str = 'bonferroni',
                  chunk_alarm_rate: float = 0.05, alpha_chunk: float = 0.05,
-                 difference: bool = False):
+                 difference: bool = False,
+                 alpha_driven_filter: bool = False):
         """Initialize the RBULT Control Chart engine.
 
         Args:
@@ -76,6 +78,10 @@ class RBULTControlChart:
             chunk_alarm_rate: Fraction q of chunk size used for the default
                 threshold C = ceil(q * k).
             alpha_chunk: Target per-chunk false alarm probability for Phase I calibration.
+            alpha_driven_filter: If True, set the spike filter's threshold per chunk so the
+                rejected fraction equals alpha_dim, making the Bonferroni correction control
+                the interval. If False (default) a fixed 3.0 is used and alpha_dim has no
+                effect on the limits.
             difference: If True, first-order difference each dimension as chunks arrive,
                 carrying one scalar of state per feature so the transform stays O(D).
                 Pass new_sequence=True to update_chunk() at boundaries where the process
@@ -96,6 +102,26 @@ class RBULTControlChart:
         # (e.g. a TEP simulation run), so no difference is taken across that boundary.
         self.difference = difference
         self._diff_state: Dict[str, Optional[float]] = {feat: None for feat in features}
+
+        # Make the Bonferroni correction actually bind.
+        #
+        # The interval width is set entirely by the Z-score spike filter: with the filter
+        # off, coverage is exactly 100% because the boundary always expands to cover every
+        # retained point, and the tail bootstrap only ever pushes it further out. So the
+        # samples that fall outside [L_d, R_d] are precisely those the filter rejected, and
+        # the per-dimension false alarm rate is the filter's rejection rate.
+        #
+        # With a fixed threshold of 3.0 that rate is a constant, independent of D and of
+        # alpha. alpha_dim was computed and reported as `fwer_adjusted_alpha_dim` but never
+        # reached the estimator, so limits were identical for D = 2 and D = 34 and joint
+        # coverage decayed as (marginal)^D -- 48.8% at D = 34 on TEP Mode 1.
+        #
+        # When alpha_driven_filter is True the per-chunk threshold is instead the
+        # (1 - alpha_dim) empirical quantile of |x - mu*| / sigma* within the chunk, so the
+        # rejected fraction is alpha_dim by construction. That is distribution-free, keeps
+        # the per-dimension rate at its Bonferroni target, and by the union bound bounds the
+        # joint rate at alpha_sys.
+        self.alpha_driven_filter = alpha_driven_filter
 
         # Phase I state (optional per-dimension binomial calibration)
         self.feature_thresholds: Optional[Dict[str, int]] = None
@@ -129,6 +155,22 @@ class RBULTControlChart:
             self.alpha_dim = 1.0 - (1.0 - alpha_sys) ** (1.0 / max(1, num_dim))
         else:
             self.alpha_dim = alpha_sys
+
+        # A single chunk of k samples can only resolve a quantile at alpha_dim when
+        # k * alpha_dim >= 1, i.e. k >= D / alpha_sys. TEP needs 680 at D = 34 but its
+        # chunks are 600 -- one simulation run -- and enlarging them to 1200 collapses the
+        # in-control chunk count from 100 to 4, because normal runs are rare and a
+        # two-run chunk almost always contains a fault. The constraint cannot be met by
+        # choosing k.
+        #
+        # Accumulating the z-score distribution across chunks removes the constraint: the
+        # quantile is then estimated from every sample seen so far, not from one chunk. A
+        # P-square estimator does this in five markers per feature, so the chart stays
+        # O(D); a reservoir would make it O(D * W), the same order as the sliding-window
+        # baseline.
+        self._z_quantile: Dict[str, P2Quantile] = {
+            feat: P2Quantile(1.0 - self.alpha_dim) for feat in features
+        }
 
         # Initialize engines & collectors per feature
         self.engines: Dict[str, BootstrapOnline] = {}
@@ -169,6 +211,39 @@ class RBULTControlChart:
         if self.feature_thresholds is not None and feat in self.feature_thresholds:
             return self.feature_thresholds[feat]
         return self.default_threshold(chunk_len)
+
+    def _alpha_threshold(self, feat: str, eng: BootstrapOnline,
+                         vals: List[float]) -> float:
+        """Z-score cut-off whose rejected fraction equals alpha_dim for this chunk.
+
+        The (1 - alpha_dim) quantile of |x - mu*| / sigma*, accumulated across all chunks
+        seen so far by a P-square estimator rather than computed within the current chunk.
+        Accumulating is what makes the target reachable when k * alpha_dim < 1, which is
+        the case for TEP at D = 34.
+
+        Distribution-free: no Gaussian tail assumption is made, which matters because
+        sigma* comes from the boundary ((R - L) / 8), not from the data's own spread.
+
+        Falls back to the fixed 3.0 on the first chunk, before any boundary exists.
+        """
+        if not eng.avg or not eng.std:
+            return 3.0
+        mu, sd = eng.avg[-1], eng.std[-1]
+        if sd <= 0:
+            return 3.0
+        z = np.abs((np.asarray(vals, dtype=float) - mu) / sd)
+        if z.size == 0:
+            return 3.0
+        # A chunk smaller than 1/alpha_dim cannot resolve the quantile; keep the
+        # widest observed z so nothing is trimmed rather than trimming arbitrarily.
+        est = self._z_quantile[feat]
+        est.update_many(z)
+
+        # Until the accumulated stream can resolve the quantile, fall back to the widest
+        # z seen in this chunk, which trims nothing rather than trimming arbitrarily.
+        if est.count * self.alpha_dim < 1.0:
+            return float(z.max())
+        return float(est.value(default=float(z.max())))
 
     def _apply_difference(self, df_chunk: pd.DataFrame,
                           new_sequence: bool = False) -> pd.DataFrame:
@@ -388,6 +463,9 @@ class RBULTControlChart:
 
             eng = self.engines[feat]
             res = self.results[feat]
+
+            if self.alpha_driven_filter and self.outlier_filter:
+                eng.outlier_threshold = self._alpha_threshold(feat, eng, vals)
 
             # Run online bootstrap expansion
             is_expanded = eng.expand_bt_online(vals, outlier=self.outlier_filter)

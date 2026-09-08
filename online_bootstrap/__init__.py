@@ -13,6 +13,7 @@ from .BatchOutlierDetection import *
 # New modular classes (v2 & SPC)
 from .bootstrap_online import BootstrapOnline
 from .res_bootstrap_v2 import ResBootstrap
+from .p2_quantile import P2Quantile
 from .spc_rbult import RBULTControlChart
 
 

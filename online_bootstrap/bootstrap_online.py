@@ -77,6 +77,7 @@ class BootstrapOnline:
     filesampl: str = ''
     numbin: int = 0
     number_bt_iter: int = 600
+    outlier_threshold: float = 3.0
     nboost: int = 0
     dist_list: List[str] = field(default_factory=list)
 
@@ -356,7 +357,8 @@ class BootstrapOnline:
             self.std.append(std_val if std_val > 0 else 1e-6)
 
         detector = BatchOutlierDetection.ZBatchOutlierDetector()
-        detector.add_init_params(threshold=3.0, mean=self.avg[-1], sd=self.std[-1])
+        detector.add_init_params(threshold=self.outlier_threshold,
+                                 mean=self.avg[-1], sd=self.std[-1])
         cleaned = detector.get_clean_data(new_data_chunk)
         return cleaned if len(cleaned) > 0 else new_data_chunk
 
