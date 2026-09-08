@@ -66,7 +66,7 @@ class RBULTControlChart:
                  fwer_correction: str = 'bonferroni',
                  chunk_alarm_rate: float = 0.05, alpha_chunk: float = 0.05,
                  difference: bool = False,
-                 alpha_driven_filter: bool = False,
+                 alpha_driven_filter: bool = True,
                  alpha_filter_basis: str = 'z',
                  quantile_subsample: int = 10,
                  quantile_min_per_chunk: int = 64):
@@ -85,10 +85,10 @@ class RBULTControlChart:
                 of all of them. Only applies when a chunk is large enough to keep
                 quantile_min_per_chunk samples after thinning.
             quantile_min_per_chunk: Never thin a chunk below this many samples.
-            alpha_driven_filter: If True, set the spike filter's threshold per chunk so the
-                rejected fraction equals alpha_dim, making the Bonferroni correction control
-                the interval. If False (default) a fixed 3.0 is used and alpha_dim has no
-                effect on the limits.
+            alpha_driven_filter: If True (default), set the spike filter's threshold per
+                chunk so the rejected fraction equals alpha_dim, making the Bonferroni
+                correction control the interval. Set False for the original behaviour, a
+                fixed 3.0, under which alpha_dim has no effect on the limits at all.
             difference: If True, first-order difference each dimension as chunks arrive,
                 carrying one scalar of state per feature so the transform stays O(D).
                 Pass new_sequence=True to update_chunk() at boundaries where the process
