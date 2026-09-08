@@ -66,7 +66,10 @@ class RBULTControlChart:
                  fwer_correction: str = 'bonferroni',
                  chunk_alarm_rate: float = 0.05, alpha_chunk: float = 0.05,
                  difference: bool = False,
-                 alpha_driven_filter: bool = False):
+                 alpha_driven_filter: bool = False,
+                 alpha_filter_basis: str = 'z',
+                 quantile_subsample: int = 10,
+                 quantile_min_per_chunk: int = 64):
         """Initialize the RBULT Control Chart engine.
 
         Args:
@@ -78,6 +81,10 @@ class RBULTControlChart:
             chunk_alarm_rate: Fraction q of chunk size used for the default
                 threshold C = ceil(q * k).
             alpha_chunk: Target per-chunk false alarm probability for Phase I calibration.
+            quantile_subsample: Feed every n-th value to the P-square estimator instead
+                of all of them. Only applies when a chunk is large enough to keep
+                quantile_min_per_chunk samples after thinning.
+            quantile_min_per_chunk: Never thin a chunk below this many samples.
             alpha_driven_filter: If True, set the spike filter's threshold per chunk so the
                 rejected fraction equals alpha_dim, making the Bonferroni correction control
                 the interval. If False (default) a fixed 3.0 is used and alpha_dim has no
@@ -122,6 +129,29 @@ class RBULTControlChart:
         # the per-dimension rate at its Bonferroni target, and by the union bound bounds the
         # joint rate at alpha_sys.
         self.alpha_driven_filter = alpha_driven_filter
+        # Which quantity the accumulated quantile is taken over.
+        #
+        # 'z'   accumulates |x - mu*| / sigma*. mu* and sigma* are derived from the
+        #       boundary, which only ever widens, so early chunks contribute z computed on
+        #       a much tighter scale than late ones. P-square then estimates the quantile of
+        #       a MIXTURE of scales rather than of the current one, biased high by the early
+        #       values -- which makes the threshold too large, trims too little and leaves
+        #       the false alarm rate 9-20x BELOW alpha_dim. That over-conservatism is what
+        #       costs detection: ARL1 rises 16-31x on TEP.
+        #
+        # 'raw' accumulates the raw x instead, which has no drifting scale, and converts to
+        #       a threshold with the CURRENT mu* and sigma* at each chunk. Costs a second
+        #       estimator per feature (one tail each).
+        self.alpha_filter_basis = alpha_filter_basis
+
+        # Feeding every sample to P-square costs 20,400 Python-level updates per chunk at
+        # k = 600, D = 34 -- 25.9 ms, which dominated the measured latency (12.9 -> 64.0 ms
+        # on TEP). The estimator accumulates across chunks, so it does not need every point:
+        # feeding every 10th changes the 0.99853 quantile by under 3% while cutting the cost
+        # to 2.6 ms. Small chunks are exempted, since subsampling them would stretch the
+        # warm-up before the quantile becomes usable over an unacceptable share of the run.
+        self.quantile_subsample = max(1, int(quantile_subsample))
+        self.quantile_min_per_chunk = max(1, int(quantile_min_per_chunk))
 
         # Phase I state (optional per-dimension binomial calibration)
         self.feature_thresholds: Optional[Dict[str, int]] = None
@@ -170,6 +200,12 @@ class RBULTControlChart:
         # baseline.
         self._z_quantile: Dict[str, P2Quantile] = {
             feat: P2Quantile(1.0 - self.alpha_dim) for feat in features
+        }
+        self._x_lo: Dict[str, P2Quantile] = {
+            feat: P2Quantile(self.alpha_dim / 2.0) for feat in features
+        }
+        self._x_hi: Dict[str, P2Quantile] = {
+            feat: P2Quantile(1.0 - self.alpha_dim / 2.0) for feat in features
         }
 
         # Initialize engines & collectors per feature
@@ -236,8 +272,23 @@ class RBULTControlChart:
             return 3.0
         # A chunk smaller than 1/alpha_dim cannot resolve the quantile; keep the
         # widest observed z so nothing is trimmed rather than trimming arbitrarily.
+        v = np.asarray(vals, dtype=float)
+        step = max(1, min(self.quantile_subsample, v.size // self.quantile_min_per_chunk))
+        thin = slice(None, None, step) if step > 1 else slice(None)
+
+        if self.alpha_filter_basis == 'raw':
+            lo, hi = self._x_lo[feat], self._x_hi[feat]
+            lo.update_many(v[thin])
+            hi.update_many(v[thin])
+            if lo.count * self.alpha_dim < 2.0:
+                return float(z.max())
+            q_lo = lo.value(default=float(v.min()))
+            q_hi = hi.value(default=float(v.max()))
+            # symmetric filter: take the wider side so neither tail is over-trimmed
+            return float(max(abs(q_hi - mu), abs(mu - q_lo)) / sd)
+
         est = self._z_quantile[feat]
-        est.update_many(z)
+        est.update_many(z[thin])
 
         # Until the accumulated stream can resolve the quantile, fall back to the widest
         # z seen in this chunk, which trims nothing rather than trimming arbitrarily.
