@@ -65,6 +65,37 @@ def generate_synthetic_1d_population(dist_name: str, n_samples: int = 10000, see
     return data
 
 
+def oracle_interval_width(dist_name: str, alpha: float) -> float:
+    """The correct 1 - alpha interval width for the CLEAN generating distribution, in
+    closed form.
+
+    Tier 1 is synthetic, so the right answer is known exactly and the interval can be
+    scored against it rather than only against another estimator. This is the univariate
+    counterpart of `efficiency_vs_oracle` in the Tier 2 ablation, so the two tiers become
+    directly comparable.
+
+    The clean distribution is used even for the contaminated scenarios. The noise there is
+    contamination, not signal: a chart that widens to swallow 4-6 sigma spikes has failed
+    at the estimation task, and scoring it against the contaminated distribution's own
+    quantiles would reward exactly that. `Noise_Sensitivity_Ratio_NSR` already uses the
+    clean run as its baseline for the same reason.
+
+    scipy's invgauss is parameterised differently from numpy's wald: numpy takes
+    (mean, scale) = (mu, lambda), scipy takes mu/lambda with scale = lambda. Every
+    conversion here was verified against 4M numpy draws to within 0.1%.
+    """
+    from scipy import stats
+    rv = {
+        'F-Distribution': stats.f(dfn=5, dfd=10),
+        'Uniform':        stats.uniform(loc=0.0, scale=100.0),
+        'Wald':           stats.invgauss(mu=1.0 / 2.0, scale=2.0),
+        'Gamma':          stats.gamma(a=2.0, scale=2.0),
+        'Normal':         stats.norm(loc=0.0, scale=1.0),
+    }[dist_name]
+    lo, hi = rv.ppf([alpha / 2.0, 1.0 - alpha / 2.0])
+    return float(hi - lo)
+
+
 def inject_noise_scenario(clean_data: np.ndarray, scenario: str, seed: int = 42) -> np.ndarray:
     """Inject noise into 1D stream based on Scenario A, B1-B3, C1-C3."""
     np.random.seed(seed)
@@ -313,6 +344,7 @@ def execute_full_1d_noise_benchmark():
                 for alpha in alpha_levels:
                     target_coverage = (1.0 - alpha) * 100.0
                     target_tail_far = (alpha / 2.0) * 100.0
+                    oracle_w = oracle_interval_width(dist, alpha)
 
                     for method in methods:
                         histories, latency_ms = run_1d_simulation_engine(
@@ -346,6 +378,11 @@ def execute_full_1d_noise_benchmark():
                                 # construction. Reading its two alpha rows as a comparison
                                 # would be a mistake.
                                 'Alpha_Responsive': method != 'Cumulative Online',
+                                'Oracle_Width': round(oracle_w, 4),
+                                # < 1 means the interval is narrower than the correct
+                                # 1 - alpha span and cannot attain nominal coverage;
+                                # > 1 means coverage is bought by widening.
+                                'Width_Efficiency': round(metrics['mean_width'] / oracle_w, 4),
                                 'Empirical_Coverage_Pct': round(metrics['coverage_pct'], 2),
                                 'Left_FAR_Pct': round(metrics['left_far_pct'], 2),
                                 'Right_FAR_Pct': round(metrics['right_far_pct'], 2),

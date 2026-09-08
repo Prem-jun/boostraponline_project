@@ -97,6 +97,94 @@ $\alpha = 0.05$ — 2.64 points — is the same direction as the Tier 2 finding 
 per-dimension FAR runs below its target under arm B. **The two tiers now tell a consistent
 story, which they did not before.**
 
+## Scored against the correct answer
+
+Tier 1 is synthetic, so the $1-\alpha$ interval of the generating distribution is known in
+closed form and the estimate can be scored against it rather than only against another
+estimator. `Oracle_Width` and `Width_Efficiency` $= \bar{W} / W_{\text{oracle}}$ are now
+recorded per row. This is the univariate counterpart of `efficiency_vs_oracle` in the Tier 2
+ablation, so the two tiers are directly comparable for the first time.
+
+The **clean** distribution is the denominator even under contamination: the noise is
+contamination rather than signal, so a chart that widens to swallow $4$–$6\sigma$ spikes has
+failed at the estimation task, and scoring it against the contaminated distribution's own
+quantiles would reward exactly that. Efficiency therefore rises sharply at C2/C3 by design.
+
+Closed forms were verified against 4M numpy draws to within 0.1% at both levels, including
+Wald, where `numpy.random.wald(mean, scale)` and `scipy.stats.invgauss` are parameterised
+differently ($\mu_{\text{scipy}} = \text{mean}/\text{scale}$).
+
+### $\alpha = 0.05$, $k = 100$, In-Sample, mean over the five distributions
+
+| Scenario | Cumulative Online | **Proposed RBULT** | Traditional Offline |
+|---|---:|---:|---:|
+| A (Clean) | 2.08 | **1.07** | 1.00 |
+| B1 (GAWN Noise 0.1sigma) | 2.18 | **1.11** | 1.03 |
+| B2 (GAWN Noise 0.2sigma) | 2.29 | **1.17** | 1.07 |
+| B3 (GAWN Noise 0.3sigma) | 2.41 | **1.25** | 1.12 |
+| C1 (Impulse Spikes 1%) | 3.54 | **1.11** | 1.05 |
+| C2 (Impulse Spikes 5%) | 3.62 | **2.92** | 2.08 |
+| C3 (Impulse Spikes 10%) | 3.62 | **3.30** | 2.75 |
+
+### $\alpha = 0.01$
+
+| Scenario | Cumulative Online | **Proposed RBULT** | Traditional Offline |
+|---|---:|---:|---:|
+| A (Clean) | 1.48 | **1.08** | 0.98 |
+| B1 (GAWN Noise 0.1sigma) | 1.55 | **1.20** | 1.01 |
+| B2 (GAWN Noise 0.2sigma) | 1.64 | **1.14** | 1.07 |
+| B3 (GAWN Noise 0.3sigma) | 1.73 | **1.18** | 1.13 |
+| C1 (Impulse Spikes 1%) | 2.61 | **1.57** | 1.38 |
+| C2 (Impulse Spikes 5%) | 2.68 | **2.39** | 2.32 |
+| C3 (Impulse Spikes 10%) | 2.68 | **2.46** | 2.38 |
+
+### What it shows
+
+**On a clean stream RBULT is within 7% of the correct interval** ($1.07$ at $\alpha=0.05$,
+$1.08$ at $\alpha=0.01$) while holding $O(1)$ state. `Traditional Offline` sits at $1.00$ and
+$0.98$, which is the expected reading for a full-history percentile at $N = 10{,}000$ and
+serves as a sanity check that the oracle is correct.
+
+**The spike filter earns its place at C1.** With 1% contamination RBULT stays at $1.11$ while
+the unfiltered ablation is $3.54$ — three and a half times the correct width. This is the
+clearest single result in Tier 1.
+
+**It fails at C2 and C3.** At 5% contamination RBULT reaches $2.92$, worse than the
+full-history baseline at $2.08$; at 10% it is $3.30$ against $2.75$. The filter has stopped
+separating spikes from tail mass, and the method is closer to the unfiltered ablation
+($3.62$) than to the baseline.
+
+Per distribution at $\alpha = 0.05$, showing the breakdown is a property of the filter and
+not of any one distribution:
+
+| Scenario | F-Distribution | Gamma | Normal | Uniform | Wald |
+|---|---:|---:|---:|---:|---:|
+| A (Clean) | 1.12 | 0.99 | 1.15 | 1.03 | 1.06 |
+| B1 (GAWN Noise 0.1sigma) | 1.18 | 1.00 | 1.27 | 1.04 | 1.08 |
+| B2 (GAWN Noise 0.2sigma) | 1.32 | 1.02 | 1.38 | 1.08 | 1.04 |
+| B3 (GAWN Noise 0.3sigma) | 1.37 | 1.16 | 1.50 | 1.17 | 1.08 |
+| C1 (Impulse Spikes 1%) | 1.23 | 1.00 | 1.15 | 1.03 | 1.12 |
+| C2 (Impulse Spikes 5%) | 3.17 | 2.66 | 2.58 | 3.43 | 2.77 |
+| C3 (Impulse Spikes 10%) | 3.50 | 3.12 | 3.03 | 3.58 | 3.25 |
+
+Clean efficiency spans $0.99$–$1.15$ across the five, and C2 spans $2.58$–$3.43$ — the
+collapse is uniform.
+
+### Cross-tier consistency
+
+Tier 2's `efficiency_vs_oracle` under arm B runs $1.01$–$1.58$. Tier 1 on clean streams gives
+$1.07$. **Both tiers now report the same thing in the same units**: arm B produces intervals
+slightly wider than correct, and buys its coverage partly by widening. Before this change
+Tier 1 could not make that statement at all, because it had no oracle and its alpha did not
+bind.
+
+### Where the filter's limit sits is still unmeasured
+
+Contamination is sampled at 1%, 5% and 10% only. The transition from $1.11$ to $2.92$ happens
+somewhere in between and the benchmark cannot locate it. Any claim that RBULT "tolerates
+impulse contamination" should state the 1% figure and the 5% figure together, or the grid
+should be filled in at 2% and 3% — cheap, since the data is synthetic.
+
 ## Residual limitation
 
 Eleven of 105 configurations remain inert to alpha. All eleven are heavy impulse-spike
