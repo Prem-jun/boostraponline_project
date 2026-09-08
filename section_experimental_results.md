@@ -276,8 +276,8 @@ To rigorously validate performance, the framework evaluates 7 quantitative metri
 | **Chunk-level FAR (%)**          | $\text{Chunk FAR} = \frac{\text{In-Control Chunks with } \ge C_{\text{thresh}} \text{ violations}}{\text{Total In-Control Chunks}} \times 100\%$       | Measures false alarm frequency at the stream batch level                                                                                                                                                                                                                                             |
 | **ARL0 (In-Control Run Length)** | $\text{ARL}_0 = \mathbb{E}[\text{Run Length} \mid \text{In-Control}]$                                                                                  | **Higher is better** (Standard metric for in-control boundary stability.)                                                                                                                                                                                                                            |
 | **ARL1 (Detection Delay)**       | $\text{ARL}_1 = \mathbb{E}[\text{Detection Delay} \mid \text{Out-of-Control}]$                                                                         | **Lower is better (Target: $\approx 1.0$)** (Measures failure detection response speed)                                                                                                                                                                                                              |
-| **Peak Memory Footprint (KB)**   | $\text{RAM} = \sum_{d=1}^D (\text{size}(E_d) + \text{size}(R_d))$                                                                                      | **Target: $O(D)$ Constant RAM ($\le 0.52\text{ KB}$ for $D=5$)**                                                                                                                                                                                                                                     |
-| **Avg Latency per Chunk (ms)**   | $\text{Latency} = \frac{1}{M} \sum_{m=1}^M t_{\text{exec}}(\mathbf{X}_m) \times 1000\text{ ms}$                                                        | **Target: $< 100\text{ ms}$** (Ensures real-time low-latency IoT edge streaming)                                                                                                                                                                                                                     |
+| **Peak Memory Footprint (KB)**   | $\text{State} = \sum_{d=1}^D (\text{size}(E_d) + \text{size}(R_d))$ — algorithmic state only, not process RSS                                                                                      | **Target: $O(D)$ Constant RAM ($\le 0.52\text{ KB}$ for $D=5$)**                                                                                                                                                                                                                                     |
+| **Avg Latency per Chunk (ms)**   | $\text{Latency} = \frac{1}{M} \sum_{m=1}^M t_{\text{exec}}(\mathbf{X}_m) \times 1000\text{ ms}$                                                        | Reported as a share of the real-time budget ($k \times$ sampling interval); see *Latency against the real-time budget*                                                                                                                                                                                                                     |
 
 ---
 
@@ -387,8 +387,8 @@ Water Pump and MetroPT-3 sit above 1.0 and show the opposite behaviour.
 3. **Chunk-level False Alarm Rate (Chunk FAR %):** The percentage of normal in-control streaming chunks that incorrectly trigger an alarm because some dimension's sample-level violations meet or exceed $C_{\text{thresh}}$. **Must be read together with a detection count** — a detector that never alarms scores a perfect 0.00%.
 4. **Average Run Length 0 ($\text{ARL}_0$):** The expected number of continuous in-control chunks processed before a false alarm is triggered. Higher $\text{ARL}_0$ indicates superior boundary stability. If $\text{ARL}_0$ is very low (e.g., $\text{ARL}_0 = 0.00$ or $0.05$), operators receive continuous false alarms, leading to "alarm fatigue" where ture fault alerts are eventually ignored.
 5. **Average Run Length 1 ($\text{ARL}_1$):** The average number of chunks elapsed from the onset of a true fault/out-of-control state until an alarm is triggered. $\text{ARL}_1 = 1.0$ indicates instant zero-delay failure detection. If **$\text{ARL}_1 = 1.0$ (Gold Standard / Instant Detection):** The alarm is triggered **immediately on the very first chunk** after the failure occurs (0-delay response).
-6. **Peak Memory Footprint (KB):** Tracked dynamically via Python memory allocation counters. Proves $O(D)$ spatial complexity by demonstrating constant memory usage regardless of whether stream length $N$ is 10,000 or 1,500,000 samples.
-7. **Avg Latency per Chunk (ms):** Total wall-clock execution time per chunk average over $M$ chunks. Validates real-time feasibility on embedded IoT microcontrollers.
+6. **Peak Memory Footprint (KB):** The **algorithmic state** — boundary pair and accumulators per feature — measured with `sys.getsizeof`. It is constant in $N$, demonstrating $O(D)$ spatial complexity, but it is not the program's memory footprint: the process resident set with the Python scientific stack loaded is 142.4 MB, about 44,000x larger. See *Measurement platform and what the memory figure means*.
+7. **Avg Latency per Chunk (ms):** Wall-clock execution time per chunk, averaged over $M$ chunks, measured on an Apple M1. Real-time feasibility is assessed as the share of the budget until the next chunk arrives, not against a fixed millisecond threshold. Nothing here was measured on embedded hardware.
 ---
 
 ## Public Benchmark Datasets
@@ -543,7 +543,7 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
 | **ARL0 (In-Control Run Length)** |          0.00           |        0.00         |            **6.00**             |        0.50        | Bootstrap baseline is more stable in control                             |
 | **ARL1 (Detection Delay)**       |          1.02           |        1.00         |              2.59               |        1.29        | Read with detection count; ARL1 near 1.0 can also mean *never detected*  |
 | **Peak Memory Footprint (KB)** ⭐ |         0.23 KB         |       0.45 KB       |            413.78 KB            |    **0.52 KB**     | **Constant $O(D)$ RAM** (>99.88% memory reduction vs Full-History)       |
-| **Avg Latency per Chunk (ms)**   |        0.0140 ms        |      0.2573 ms      |            0.9389 ms            |   **37.2888 ms**   | **Real-time Low Latency** (< 65 ms per 100-sample batch)                 |
+| **Avg Latency per Chunk (ms)**   |        0.0140 ms        |      0.2573 ms      |            0.9389 ms            |   **37.2888 ms**   | Measured on Apple M1; AI4I is not a stream, so no budget applies                 |
 
 ---
 
@@ -562,7 +562,7 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
    * Memory storage is strictly constant at **0.52 KB** ($O(D)$ spatial complexity), achieving a **>99.88% RAM reduction** compared to Full-History Bootstrap (413.78 KB).
 
 4. **Real-time Edge Execution Speed:**
-   * Average execution time per 100-sample chunk is **35.52 ms** for RBULT-SPC, executing well under the **$< 100\text{ ms}$ real-time edge streaming constraint**.
+   * Average execution time per 100-sample chunk is **35.52 ms** for RBULT-SPC, on an Apple M1. AI4I is not a time series, so there is no arrival rate to keep up with and no real-time budget to compare against.
 
 ---
 
@@ -589,7 +589,7 @@ Below are the empirical benchmark results executed across 1,516,948 samples (1,5
    * Proposed **RBULT-SPC** achieves **98.90% Overall Coverage** and controls Sample-level FAR strictly at **1.10%**, perfectly matching the theoretical Bonferroni target ($\alpha_{\text{dim}} = 1.0\%$).
 
 2. **Extreme Memory Explosion Prevention (>99.999% RAM Reduction):**
-   * Baseline Full-History Bootstrap accumulates all $1,516,948$ past observations in RAM across 7 channels, causing memory to explode to **90,932.70 KB (~90.9 MB)**. This causes Out-Of-Memory (OOM) crashes on embedded IoT edge microcontrollers.
+   * Baseline Full-History Bootstrap accumulates all $1,516,948$ past observations in RAM across 7 channels, causing memory to explode to **90,932.70 KB (~90.9 MB)**. On a memory-constrained host this is what eventually exhausts RAM, whereas RBULT's state does not grow with $N$ at all.
    * **RBULT-SPC maintains strictly constant $O(D)$ RAM (0.70 KB)** regardless of stream length $N$, achieving a **>99.999% memory reduction**.
 
 1. **Averaged Execution Speedup (5.31 ms per 1,000-sample Chunk):**
@@ -600,6 +600,66 @@ Below are the empirical benchmark results executed across 1,516,948 samples (1,5
    * When true air leak failures occurred (across company-reported failure windows), compressor pressure (`TP2`, `TP3`) dropped sharply while motor current (`Motor_current`) spiked out of bounds. RBULT-SPC successfully triggered Out-of-Control Alarms with a robust response delay ($\text{ARL}_1 = 5.25$ chunks), while suppressing false alarms during in-control steady-state operations.
 
 
+
+---
+
+---
+
+## Measurement platform and what the memory figure means
+
+**Hardware.** All timings in this document were measured on an **Apple M1**, Python 3.9,
+with NumPy / pandas / SciPy. No result here was measured on embedded hardware. Absolute
+millisecond figures are therefore not transferable to an edge device, and are reported
+below as a share of the real-time budget instead, which is transferable.
+
+**Two different memory quantities.** The reported "Peak Memory Footprint" of 0.52–3.23 KB
+is the **algorithmic state** — the boundary pair per feature plus the running accumulators,
+which is genuinely $O(D)$ and independent of stream length. It is *not* the memory the
+program needs to run:
+
+| Quantity | Value |
+|---|---|
+| Algorithmic state, $D = 34$ | **3.23 KB** |
+| Process resident set, Python + NumPy/pandas/SciPy | **142.4 MB** |
+
+The two differ by a factor of about 44,000. The $O(D)$ claim is about the method; it says
+nothing about the footprint of this implementation.
+
+**Consequence for the IoT framing.** The algorithm is suitable for constrained deployment —
+it retains no raw observation and its state is a few kilobytes at $D = 34$. The current
+implementation is not deployable on a microcontroller, which typically has 64 KB–512 KB of
+RAM and cannot host a Python scientific stack at all. A Raspberry Pi-class board or an edge
+gateway can run it as written; an MCU would require a re-implementation in C, which has not
+been attempted or measured. Claims about microcontrollers should be stated as a property of
+the algorithm, not as a demonstrated result.
+
+## Latency against the real-time budget
+
+Earlier revisions quoted thresholds of 45 ms, 65 ms, 70 ms and 100 ms in different places.
+None derived from a system requirement; they were chosen to sit above the measured values,
+and they contradict each other. They are replaced here by the share of the actual budget —
+the time until the next chunk arrives, $k \times$ the sampling interval — which is fixed by
+the data rather than chosen.
+
+| Dataset | Sampling interval | $k$ | Budget per chunk | Latency | Share of budget |
+|---|---:|---:|---:|---:|---:|
+| MetroPT-3 | 10 s | 1000 | 10,000 s | 14.2 ms | **0.00014%** |
+| Water Pump | 60 s | 500 | 30,000 s | 49.6 ms | **0.00017%** |
+
+Intervals are read from the `timestamp` column of each dataset, not assumed. On both genuine
+streams the chart consumes under **0.0002%** of the time available, leaving roughly five
+orders of magnitude of headroom — enough to absorb the 5–15x slowdown of a Raspberry
+Pi-class device many times over.
+
+No budget is quoted for the other datasets, for two distinct reasons:
+
+- **TEP** carries no timestamps (`Signals`, `Labels`, `Folds` only), so its sampling interval
+  cannot be verified from the data. The TEP convention of 3 minutes per sample would give a
+  budget of 108,000 s per 600-sample chunk, but that figure is assumed, not measured, and is
+  therefore not claimed here.
+- **AI4I 2020** and **Industrial Pump** are not time series (lag-1 autocorrelation 0.008 and
+  0.001 on their process channels). There is no "next chunk" to keep up with, so a real-time
+  budget is undefined for them and a latency target would be meaningless.
 
 ---
 

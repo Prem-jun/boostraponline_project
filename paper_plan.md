@@ -17,7 +17,7 @@ This document outlines the strategic publication roadmap splitting the research 
 - **Status:** **100% Complete & Ready for Manuscript Drafting**
 
 ### Core Scientific Contributions
-1. **Strict $O(D)$ Bounded RAM Storage (3.23 KB):** Eliminates memory overflow bottlenecks on edge IoT streaming devices, achieving $>99.99\%$ RAM reduction over conventional sliding-window bootstrap ($180\times$ RAM savings).
+1. **Strict $O(D)$ Algorithmic State (3.23 KB at $D=34$):** Retained state does not grow with stream length, a $180\times$ reduction over the sliding-window bootstrap ($582.87$ KB). This is the state the method keeps, not the footprint of the current Python implementation (142.4 MB process RSS); microcontroller deployment would need a C re-implementation, which has not been attempted.
 2. **Z-Score Spike Filtering & Bonferroni FWER Control:** Outlier suppression via Algorithm 4 + FWER tail scaling for high-dimensional sensor streams ($D=34$).
 3. **Multi-Mode Cross-Regime Robustness:** Comprehensive evaluation across 5 real datasets (AI4I 2020, MetroPT-3, Industrial Pump, Water Pump, TEP Modes 1, 3, 4, 5).
 4. **Scale-Free Batch Alarm Threshold ($C = \lceil 0.05\,k \rceil$):** Comparable across chunk sizes and dimensionalities, replacing an absolute count. Under this matched protocol RBULT-SPC reaches zero batch false alarms on TEP Modes 1 and 4 with $63\%-69\%$ fault-batch detection, but does **not** dominate the classical charts at the batch level — the decisive advantage is memory, not false-alarm control.

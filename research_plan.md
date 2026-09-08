@@ -214,7 +214,7 @@ To ensure rigorous validation for top-tier Q1 journals (IEEE TKDE, Information S
 | **ARL0 (In-Control Run Length)** | Average number of consecutive in-control chunks before a false alarm occurs: $\text{ARL}_0 = \mathbb{E}[\text{Run Length} \mid \text{In-Control}]$ | **Higher is better** (Gold standard metric in SPC literature) |
 | **ARL1 (Detection Delay)** | Average number of chunks from failure onset until alarm trigger: $\text{ARL}_1 = \mathbb{E}[\text{Detection Delay} \mid \text{Out-of-Control}]$ | **Lower is better (Target: $\approx 1.0$)** (Measures fault detection response speed) |
 | **Peak Memory Footprint (KB)** | Measured via Python `sys.getsizeof()` tracking memory allocation of all internal engines: $\text{RAM} = \sum_{d=1}^D (\text{size}(E_d) + \text{size}(R_d))$ | **Target: $O(D)$ Constant RAM ($\le 0.52\text{ KB}$)** |
-| **Avg Latency per Chunk (ms)** | Execution time per streaming batch: $\text{Latency} = \frac{1}{M} \sum_{m=1}^M t_{\text{exec}}(X_m) \times 1000\text{ ms}$ | **Target: $< 100\text{ ms}$** (Ensures real-time streaming capability) |
+| **Avg Latency per Chunk (ms)** | Execution time per streaming batch: $\text{Latency} = \frac{1}{M} \sum_{m=1}^M t_{\text{exec}}(X_m) \times 1000\text{ ms}$ | Reported as a share of the real-time budget ($k \times$ sampling interval), measured on an Apple M1 |
 
 ---
 
@@ -245,7 +245,7 @@ Below are the empirical benchmark results executed across 10,000 samples (100 ch
 | **ARL0 (In-Control Run Length)** |          0.00           |        0.00         |              6.00               |      **0.50**      | Higher in-control boundary stability                                     |
 | **ARL1 (Detection Delay)**       |          1.02           |        1.00         |              2.59               |        1.29        | Read with detection count; ARL1 near 1.0 can also mean *never detected*   |
 | **Peak Memory Footprint (KB)** ⭐ |         0.23 KB         |       0.45 KB       |            413.78 KB            |    **0.52 KB**     | **Constant $O(D)$ RAM** (>99.88% memory reduction vs Full-History)       |
-| **Avg Latency per Chunk (ms)**   |        0.0140 ms        |      0.2573 ms      |            0.9389 ms            |   **37.2888 ms**   | **Real-time Low Latency** (< 65 ms per 100-sample batch)                 |
+| **Avg Latency per Chunk (ms)**   |        0.0140 ms        |      0.2573 ms      |            0.9389 ms            |   **37.2888 ms**   | Measured on Apple M1; AI4I is not a stream, so no budget applies                 |
 The classical Shewhart chart sets static control limits based on the **Gaussian Normal Distribution ($\mathcal{N}(\mu, \sigma^2)$) assumption** using the famous **3-Sigma ($\pm 3\sigma$) rule**:
 
 $$\text{UCL} = \mu + 3\sigma$$ $$\text{Center Line (CL)} = \mu$$ $$\text{LCL} = \mu - 3\sigma$$
@@ -301,7 +301,7 @@ Below are the empirical benchmark results executed across 1,516,948 samples (1,5
    * Proposed **RBULT-SPC** achieves **98.90% Overall Coverage** and controls Sample-level FAR strictly at **1.10%**, perfectly matching the theoretical Bonferroni target ($\alpha_{\text{dim}} = 1.0\%$).
 
 2. **Extreme Memory Explosion Prevention (>99.999% RAM Reduction):**
-   * Baseline Full-History Bootstrap accumulates all $1,516,948$ past observations in RAM across 7 channels, causing memory to explode to **90,932.70 KB (~90.9 MB)**. This causes Out-Of-Memory (OOM) crashes on embedded IoT edge microcontrollers.
+   * Baseline Full-History Bootstrap accumulates all $1,516,948$ past observations in RAM across 7 channels, causing memory to explode to **90,932.70 KB (~90.9 MB)**. On a memory-constrained host this is what eventually exhausts RAM, whereas RBULT's state does not grow with $N$.
    * **RBULT-SPC maintains strictly constant $O(D)$ RAM (0.70 KB)** regardless of stream length $N$, achieving a **>99.999% memory reduction**.
 
 3. **Amortized Execution Speedup (5.31 ms per 1,000-sample Chunk):**

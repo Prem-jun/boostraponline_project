@@ -26,7 +26,7 @@ To achieve seamless coherence between **Draft 1 (`boostrap_expert_wo_authors.pdf
 - We propose **RBULT-SPC**, a novel resource-bounded non-parametric control chart framework for high-dimensional non-Gaussian data streams.
 - Grounded in dual-protocol streaming evaluation: **In-Sample Adaptation Mode** and **One-Step-Ahead Pre-Sequential Predictive Mode** (IEEE TKDE gold standard).
 - Rigorously stress-tested across a **7-Scenario Gold Standard Suite** (Clean, GAWN $0.1\sigma - 0.3\sigma$, and Impulse Spikes $1\% - 10\%$), achieving 100% transient glitch absorption at 1% spikes ($\text{Coverage} = 95.29\%$, $\sigma_L = 0.05$).
-- Achieves strict $O(D)$ constant RAM memory boundedness (**0.52 KB – 3.23 KB**), delivering a **$180\times$ memory reduction** over conventional sliding-window bootstrap ($582.87\text{ KB}$).
+- Achieves strict $O(D)$ **algorithmic state** (**0.52 KB – 3.23 KB**, independent of stream length), a **$180\times$** reduction in retained state over the sliding-window bootstrap ($582.87\text{ KB}$). This is the method's state, not the implementation's memory footprint.
 - Integrates Algorithm 4 Z-score spike filtering with dynamic 10-candidate distribution MLE fitting to prevent control limit pollution.
 - Introduces a scale-free batch alarm threshold $C = \lceil 0.05\,k \rceil$, comparable across chunk sizes and dimensionalities, and reports **both marginal and joint (all-dimension) coverage** — the latter exposing a $25\% - 71\%$ joint rate on $D=34$ streams that marginal coverage alone conceals.
 - Validated across a comprehensive two-tier benchmark: 1,260 1D benchmark runs across 5 distributions and 7 scenarios, 4 economic datasets, 5 real industrial streams, and 4 TEP stress regimes (Modes 1, 3, 4, 5) up to 1.74M observations.
@@ -106,8 +106,8 @@ Bootstrapping is a powerful non-parametric technique for quantifying uncertainty
 
 - **4.7 Theorem 3 (Family-Wise Error Rate Bound):** Formal proof of FWER upper bound control under Bonferroni tail adjustment in $D$-dimensional non-Gaussian space.
 - **4.8 Complexity Analysis:**
-  - Space Complexity: Strictly $O(D)$ bounded RAM ($3.23\text{ KB}$).
-  - Time Complexity: Amortized $O(1)$ per sample ($< 45\text{ ms}$ per chunk).
+  - Space Complexity: Strictly $O(D)$ algorithmic state ($3.23\text{ KB}$); the process footprint is dominated by the Python runtime (142.4 MB) and is not what this figure measures.
+  - Time Complexity: Amortized $O(1)$ per sample. Reported as a share of the arrival budget rather than a millisecond target: under 0.0002% on both datasets with verifiable sampling intervals (Apple M1).
 
 ---
 
@@ -135,7 +135,7 @@ Bootstrapping is a powerful non-parametric technique for quantifying uncertainty
   - Mode 4: Operational Throughput Stress (50/50 Mass Ratio, Max Production Rate)
   - Mode 5: Combined Extreme Stress (10/90 Mass Ratio, Max Production Rate)
 - **5.5 Hyperparameter Sensitivity Study (`ooc_threshold_count` $\in \{5, 10, 15, 25, 50\}$):** RBULT-SPC is **strongly** sensitive to the batch alarm threshold on TEP Mode 1 (Chunk FAR $100\% \to 94.74\% \to 34.21\% \to 0.00\%$ as $C$ rises from 5 to 50), motivating the scale-free rule $C = \lceil 0.05\,k \rceil$. Also compares PER-FEATURE against TOTAL violation aggregation: equivalent on six of seven datasets, but TOTAL lifts TEP Mode 3 from AUC 0.448 to 0.859.
-- **5.6 Resource & Latency Trade-off Analysis:** $180\times$ RAM savings vs. $<45\text{ ms}$ real-time execution.
+- **5.6 Resource & Latency Trade-off Analysis:** $180\times$ reduction in retained state, and latency as a share of the arrival budget (under 0.0002% where the sampling interval is verifiable). Measurement platform: Apple M1.
 
 ---
 
