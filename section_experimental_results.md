@@ -306,24 +306,28 @@ the denominator. Tier 1 has always reported both protocols, and Tier 2 now match
 | AI4I 2020 | 4.64 | 99.824% | 98.073% | 1.751 | 99.20% | 92.01% | 7.19 |
 
 **Under the alpha-driven filter the gap is small nearly everywhere**, and the explanation
-given in earlier revisions no longer holds. Those revisions reported a correlation of
-$0.686$ between the marginal gap and `width_ratio_local` ($0.782$ for the joint gap) and
-concluded that the gap is "a direct function of how much the interval had to inflate." On
-the arm-B data that correlation is **$-0.03$ and $0.04$** — it has vanished.
-The counterexample is TEP: it now carries the widest intervals in the suite (ratios
-6.0–12.2) together with the
-*smallest* gaps (0.027–0.047 points).
+given in earlier revisions no longer holds. Those revisions reported a correlation of $0.686$
+between the marginal gap and `width_ratio_local` ($0.782$ for the joint gap) and concluded
+that the gap is "a direct function of how much the interval had to inflate." On the arm-B
+data that correlation is **$-0.03$ and $0.04$** — it has vanished. The counterexample is TEP:
+it now carries the widest intervals in the suite (ratios $6.0$–$12.2$) together with the
+*smallest* gaps ($0.027$–$0.047$ points).
 
-Two datasets still lose meaningfully — AI4I 2020 (1.75 marginal, 7.19 joint)
-and Water Pump (0.85 / 4.71) — and Industrial Pump, whose rows are i.i.d.,
-remains the floor at 0.026. We do not have a validated mechanism for that ordering
-under arm B and are not proposing one here; with eight datasets any explanation fitted after
-the fact would be unfalsifiable. What the table supports is the weaker, sufficient claim: the
-in-sample figure is optimistic, and the size of the optimism is dataset-specific.
+Two datasets still lose meaningfully — AI4I 2020 ($1.75$ marginal, $7.19$ joint) and Water
+Pump ($0.85$ / $4.71$) — and Industrial Pump, whose rows are i.i.d., remains the floor at
+$0.026$. We do not have a validated mechanism for that ordering under arm B and are not
+proposing one here; with eight datasets any explanation fitted after the fact would be
+unfalsifiable. What the table supports is the weaker, sufficient claim: the in-sample figure
+is optimistic, and the size of the optimism is dataset-specific.
 
-The behaviour was validated on synthetic streams before being applied here — a stationary
-stream gives $99.22\%$ in-sample against $99.21\%$ prequential, a drifting one $99.93\%$
-against $\mathbf{71.23\%}$. The gap appears only where there is drift to exploit.
+The prequential *implementation* was validated on synthetic streams before being applied
+here — a stationary stream gives $99.22\%$ in-sample against $99.21\%$ prequential, a
+drifting one $99.93\%$ against $\mathbf{71.23\%}$, confirming that the metric registers a gap
+when one exists and reports none when it does not. Those runs used the fixed $\theta = 3.0$
+filter of arm A, and the generalisation drawn from them at the time — that the gap appears
+wherever there is drift to exploit — **does not survive arm B**: TEP has a lag-1
+autocorrelation of $0.948$ and shows essentially no gap. Widening the interval enough removes
+the gap even where the drift remains.
 
 Both figures are reported. The in-sample value remains valid for what it measures — how well
 the final interval covers the observed history — while the prequential value describes
@@ -346,7 +350,7 @@ independent of stream length).
 | `final_interval_width` | mean over $d$ of the final $R_d - L_d$ | the interval a practitioner would deploy |
 | `sigma_L`, `sigma_R` | mean over $d$ of the s.d. of each boundary across chunks | boundary stability; lower is more stable |
 | **`width_ratio_local`** | final width $\div$ mean within-chunk data range | $\approx 1$: the interval tracks local variation. $\gg 1$: it is inflated far beyond it, so high coverage is cheap |
-| `width_ratio_global` | final width $\div$ the $0.5$–$99.5$ percentile span of the stream | $\approx 1$: converged to the empirical support, i.e. to what a full-history percentile baseline computes |
+| `width_ratio_global` | final width $\div$ the $0.5$–$99.5$ percentile span of the stream | $\approx 1$: converged to the empirical support, i.e. to what a full-history percentile baseline computes. $< 1$: narrower than the support, so the per-dimension false alarm rate overruns its target. $> 1$: wider, so coverage is bought at the cost of sensitivity — the regime every dataset now sits in |
 
 **Measured for RBULT-SPC:**
 
@@ -362,25 +366,25 @@ independent of stream length).
 | Industrial Pump | 0.001 | 99.644% | 98.22% | 1.01 | 1.01 |
 
 **1. Coverage no longer discriminates between datasets; width is the only thing that does.**
-Every dataset in the suite now sits between 99.64% and 99.998%
-marginal coverage, and between 98.22% and 99.98% joint — the
-metric the framework was built to report has become nearly constant. Over the same eight
-datasets `width_ratio_local` spans 1.01 to
-12.15, a factor of 12.
-Industrial Pump, whose rows are i.i.d., sits at 1.01: with no
-autocorrelation each chunk is a representative sample of the whole distribution, so the
-interval has nothing extra to absorb. **Coverage at these levels is therefore uninformative
-on its own and must never be reported without the width beside it.**
+Every dataset in the suite now sits between $99.64\%$ and $99.998\%$ marginal coverage, and
+between $98.22\%$ and $99.98\%$ joint — a spread of $0.35$ and $1.76$ points respectively.
+The metric the framework was built to report has become nearly constant, and can no longer
+separate an estimator that fits the stream from one that merely engulfs it. Over the same
+eight datasets `width_ratio_local` spans $1.01$ to $12.15$, a factor of $12$. Industrial
+Pump, whose rows are i.i.d., sits at $1.01$: with no autocorrelation each chunk is a
+representative sample of the whole distribution, so the interval has nothing extra to absorb.
+**Coverage at these levels is therefore uninformative on its own and must never be reported
+without the width beside it.**
 
 **2. The intervals are now wider than the empirical support everywhere, TEP included.**
 Earlier revisions reported `width_ratio_global` of $0.65$–$0.79$ on TEP and attributed the
 joint-coverage collapse there ($25\%$–$70\%$) to intervals that were *too narrow*. Under the
-alpha-driven filter TEP sits at
-1.66–2.15 — roughly twice the
-$0.5$–$99.5$ percentile span — and the joint collapse is gone
-(99.66%–99.71%). That diagnosis was correct for arm A and is
-obsolete; the failure mode it described has been fixed, and the opposite risk now applies.
-No dataset falls below $1.0$.
+alpha-driven filter TEP sits at $1.66$–$2.15$ — roughly twice the $0.5$–$99.5$ percentile
+span — and the joint collapse is gone ($99.66\%$–$99.71\%$). That diagnosis was correct for
+arm A and is now obsolete: the failure mode it described has been fixed, and **the opposite
+risk applies instead.** No dataset falls below $1.0$, so on every stream in the suite the
+chart's final interval is at least as wide as what a full-history percentile baseline would
+compute from the same data — the direction in which coverage is bought rather than earned.
 
 > **Detection has not been re-measured under arm B.** `exp_alpha_filter_ablation.py` records
 > coverage, width and ARL but not AUC or per-class violation counts, so the discriminative
@@ -777,9 +781,13 @@ $\approx 0$, and TEP is 2,900 independent runs flattened into one stream. Reprod
 `results/tier2_dataset_profile.csv`.
 
 **4. AI4I 2020 feature set.** The synthetic `Tool wear Rate [min diff]` channel was replaced
-by the recorded `Tool wear [min]`. See the dataset section for why. RBULT coverage on AI4I
-consequently falls from 98.40% to 97.79%, sample FAR rises from 1.60% to 2.21%, and joint
-coverage from 94.23% to 91.34% — the earlier figures were inflated by an artefact channel
-whose only "violations" were tool replacements.
+by the recorded `Tool wear [min]`. See the dataset section for why. **Measured under arm A**
+(fixed $\theta = 3.0$), RBULT coverage on AI4I consequently fell from 98.40% to 97.79%,
+sample FAR rose from 1.60% to 2.21%, and joint coverage fell from 94.23% to 91.34% — the
+earlier figures were inflated by an artefact channel whose only "violations" were tool
+replacements. Those three deltas record the effect of the feature change at the time and are
+not current readings: under the alpha-driven filter now in use, AI4I sits at 99.76% coverage,
+0.24% sample FAR and 98.89% joint. The conclusion is unaffected — the artefact channel was
+removed on its own merits, not for its effect on the headline numbers.
 
 See `results/TIER2_RERUN_SUMMARY.md`.
