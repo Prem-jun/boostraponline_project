@@ -413,7 +413,15 @@ This section presents empirical evaluation results across a two-tier benchmark s
 Formulation of Coverage Rate (\%), Sample-level FAR (\%), Chunk-level FAR (\%), $\text{ARL}_0$, $\text{ARL}_1$ (Detection Delay), Peak Memory Footprint (KB), and Avg Streaming Latency (ms).
 
 \subsection{Tier 1: Univariate Range Approximation Benchmarks}
-Performance on 10 simulated 1D distributions ($F, Wald, Normal, \chi^2, Weibull$) and 4 real-world economic datasets.
+Performance on five simulated 1D distributions ($F$, Uniform, Wald, Gamma, Normal) across
+seven noise and outlier scenarios, and on four real-world economic datasets. Tier 1
+instantiates the same \texttt{RBULTControlChart} configuration as Tier 2 at $D=1$, so the
+nominal level reaches the estimator through the same alpha-driven filter; earlier revisions
+called the bootstrap engine directly, where the level could not bind and the reported
+$\alpha=0.05$ and $\alpha=0.01$ rows described an identical chart. Mean absolute deviation
+from the target coverage is $0.47$ points at $\alpha=0.01$ and $2.64$ at $\alpha=0.05$,
+against $0.11$ and $0.15$ for a full-history percentile baseline that retains $O(N)$ samples
+rather than $O(1)$.
 
 \subsection{Tier 2: Real-World Industrial Telemetry Benchmarks}
 Benchmark results across AI4I 2020 Predictive Maintenance ($N=10k, D=5$), MetroPT-3 Air Compressor ($N=1.51M, D=7$), Large Industrial Pump ($N=20k, D=5$), and Water Pump Sensor ($N=220k, D=10$).

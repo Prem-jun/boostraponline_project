@@ -31,15 +31,20 @@ Outputs saved to dedicated folder: results_1d_noise_benchmark/
 
 import os
 import sys
+import io
 import time
 import math
+import contextlib
 import numpy as np
 import pandas as pd
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+_quiet = io.StringIO()
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from online_bootstrap.bootstrap_online import BootstrapOnline
+from online_bootstrap.spc_rbult import RBULTControlChart
 
 
 def generate_synthetic_1d_population(dist_name: str, n_samples: int = 10000, seed: int = 42) -> np.ndarray:
@@ -101,8 +106,28 @@ def inject_noise_scenario(clean_data: np.ndarray, scenario: str, seed: int = 42)
 def run_1d_simulation_engine(data_stream: np.ndarray,
                                chunk_size: int,
                                method: str,
-                               alpha_target: float = 0.05) -> Tuple[Dict[str, Tuple[List[float], List[float]]], float]:
-    """Execute 1D online bootstrap simulation and return bound histories for both In-Sample and Pre-Sequential modes."""
+                               alpha_target: float = 0.05,
+                               seed: int = 99) -> Tuple[Dict[str, Tuple[List[float], List[float]]], float]:
+    """Execute 1D online bootstrap simulation and return bound histories for both In-Sample and Pre-Sequential modes.
+
+    `Proposed RBULT` runs through `RBULTControlChart` at D = 1, the same class Tier 2 uses,
+    so both tiers exercise one code path and `alpha_target` actually reaches the estimator
+    (via `alpha_sys`, which Bonferroni leaves unchanged at D = 1). Earlier revisions called
+    `BootstrapOnline.expand_bt_online` directly; neither that method nor `set_online`
+    accepts alpha, so RBULT's bounds were identical for every alpha level -- measured as a
+    width difference of exactly 0.0 across alpha = 0.05 and 0.01 on all five distributions.
+    The alpha sweep was real for `Traditional Offline` and inert for the proposed method,
+    which made the two-alpha table not a like-for-like comparison.
+
+    `Cumulative Online` remains structurally alpha-independent: with `outlier=False` there
+    is no spike filter, and the filter threshold is the only route by which alpha reaches
+    the boundary. That is a property of the ablation, not an oversight, and the reported
+    `Alpha_Responsive` column marks it.
+
+    The bootstrap RNG is seeded per run so that repeated runs are reproducible and so that
+    differences between alpha levels are attributable to alpha rather than to resampling
+    noise.
+    """
     n_chunks = len(data_stream) // chunk_size
 
     l_history_insample = []
@@ -116,8 +141,14 @@ def run_1d_simulation_engine(data_stream: np.ndarray,
     lower_quantile = tail_prob * 100.0
     upper_quantile = (1.0 - tail_prob) * 100.0
 
-    eng = BootstrapOnline()
-    eng.set_online()
+    np.random.seed(seed)
+    if method == 'Proposed RBULT':
+        chart = RBULTControlChart(features=['x'], minmax_flag=False, outlier_filter=True,
+                                  alpha_sys=alpha_target, fwer_correction='bonferroni',
+                                  alpha_driven_filter=True)
+    else:
+        eng = BootstrapOnline()
+        eng.set_online()
 
     accumulated_data = []
     start_time = time.perf_counter()
@@ -139,10 +170,11 @@ def run_1d_simulation_engine(data_stream: np.ndarray,
 
         # 2. Update / Expand Boundaries for chunk i
         if method == 'Proposed RBULT':
-            # Run RBULT lazy boundary expansion with Z-score outlier filtering
-            eng.expand_bt_online(chunk, outlier=True)
-            l_val = eng.exp_l
-            r_val = eng.exp_r
+            # Same class and configuration as every Tier 2 run: alpha-driven spike filter,
+            # with alpha_dim = alpha_sys / D = alpha_sys at D = 1.
+            with contextlib.redirect_stdout(_quiet):
+                chart.update_chunk(pd.DataFrame({'x': chunk}))
+            l_val, r_val = chart.get_control_limits()['x']
 
         elif method == 'Cumulative Online':
             # Run online bootstrap without spike filtering
@@ -307,6 +339,13 @@ def execute_full_1d_noise_benchmark():
                                 'Target_Coverage_Pct': target_coverage,
                                 'Target_Tail_FAR_Pct': target_tail_far,
                                 'Method': method,
+                                # Whether Target_Alpha reaches this method's estimator at all.
+                                # Cumulative Online runs with no spike filter, and the filter
+                                # threshold is the only route by which alpha reaches the
+                                # boundary, so its rows are identical across alpha levels by
+                                # construction. Reading its two alpha rows as a comparison
+                                # would be a mistake.
+                                'Alpha_Responsive': method != 'Cumulative Online',
                                 'Empirical_Coverage_Pct': round(metrics['coverage_pct'], 2),
                                 'Left_FAR_Pct': round(metrics['left_far_pct'], 2),
                                 'Right_FAR_Pct': round(metrics['right_far_pct'], 2),

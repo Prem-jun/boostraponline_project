@@ -119,7 +119,7 @@ Bootstrapping is a powerful non-parametric technique for quantifying uncertainty
     1. *In-Sample Adaptation Protocol:* Measures post-update boundary enclosure precision.
     2. *One-Step-Ahead Pre-Sequential Protocol (IEEE TKDE Gold Standard):* Measures predictive violation rates using bounds from chunk $m-1$ prior to updating chunk $m$.
   - **7-Scenario Gold Standard Suite:**
-    * *Scenario A (Clean Stream):* Baseline pure stream ($\text{Coverage} = 95.41\%$, $\bar{W} = 23.65$, $\text{Latency} = 4.45\text{ ms}$).
+    * *Scenario A (Clean Stream):* Baseline pure stream, averaged over the five distributions at $k=100$, $\alpha=0.05$ ($\text{Coverage} = 97.37\%$ against a 95% target, $\bar{W} = 24.15$, $\text{Latency} = 6.17\text{ ms}$). Tier 1 runs the same `RBULTControlChart` configuration as Tier 2; see `results_1d_noise_benchmark/TIER1_ARM_B_MIGRATION.md`.
     * *Scenarios B1–B3 (GAWN $0.1\sigma, 0.2\sigma, 0.3\sigma$):* Scale-invariant continuous noise adaptation ($\text{Coverage} = 95.34\% - 95.74\%$, $\text{NSR} = 1.05 - 1.21$).
     * *Scenario C1 (1% Spikes):* Perfect transient glitch absorption ($\text{Coverage} = 95.29\%$, $\bar{W} = 24.22$, $\sigma_L = 0.05$).
     * *Scenarios C2–C3 (5% & 10% Spikes):* Extreme stress resilience preventing memory explosion and boundary collapse ($\text{Coverage} = 97.70\% - 99.44\%$, $\sigma_L = 0.34$).
@@ -215,6 +215,6 @@ was re-run under a matched protocol. Two defects had inflated them:
 
 What survives unchanged: $O(D)$ memory ($0.52 - 3.23$ KB, $180\times - 130{,}000\times$
 reduction), coverage parity with full-history bootstrap on low/medium-dimensional
-streams, sub-65 ms latency, and all Tier 1 conclusions.
+streams and all Tier 1 conclusions. Latency is reported as utilization against the chunk arrival period rather than against a millisecond threshold.
 
 See `results/TIER2_RERUN_SUMMARY.md` and `paper1_experiment_summary.md`.
