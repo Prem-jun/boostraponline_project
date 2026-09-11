@@ -122,12 +122,27 @@ def conformal_chunk_max_bounds(chunks):
     return out
 
 
-def rbult_bounds(chunks, seed=99):
+# RBULT estimates a quantile of the POINT distribution, and the chunk-max bound
+# R* = F^{-1}((1-a)^{1/k}) is also a quantile of the point distribution -- they are the same
+# kind of object at different levels. Aiming RBULT at 1 - alpha therefore targets a bound
+# that 5% of individual points cross, which a 100-point chunk escapes almost surely. The
+# level that matches this problem is
+#
+#     alpha_eff = 1 - (1 - alpha)^{1/k}
+#
+# which for alpha = 0.05, k = 100 is 0.000513. Nothing in the chart changes -- only the
+# level it is asked for. Note this also drives theta above the critical value 4, so the
+# boundary stops sealing and keeps adapting, which is why the fix works at all.
+ALPHA_EFF = 1.0 - (1.0 - ALPHA) ** (1.0 / K)
+
+
+def rbult_bounds(chunks, seed=99, alpha=None):
     np.random.seed(seed)
     out = []
     with contextlib.redirect_stdout(_buf):
         chart = RBULTControlChart(features=['x'], minmax_flag=False, outlier_filter=True,
-                                  alpha_sys=ALPHA, fwer_correction='bonferroni',
+                                  alpha_sys=(ALPHA if alpha is None else alpha),
+                                  fwer_correction='bonferroni',
                                   alpha_driven_filter=True)
         for c in chunks:
             chart.update_chunk(pd.DataFrame({'x': c}))
@@ -173,7 +188,9 @@ if __name__ == '__main__':
                             ('running_max', running_max_bounds(chunks)),
                             ('p2_chunk_max', p2_chunk_max_bounds(chunks)),
                             ('conformal_exact', conformal_chunk_max_bounds(chunks)),
-                            ('rbult_armB', rbult_bounds(chunks, seed=99 + rep))]:
+                            ('rbult_armB', rbult_bounds(chunks, seed=99 + rep)),
+                            ('rbult_retargeted',
+                             rbult_bounds(chunks, seed=99 + rep, alpha=ALPHA_EFF))]:
                 r = score(b, chunks, ow)
                 r.update({'dist': name, 'method': meth, 'rep': rep})
                 rows.append(r)
@@ -186,7 +203,8 @@ if __name__ == '__main__':
     print('\nwrote results/chunk_extreme_prediction.csv')
 
     pd.set_option('display.width', 250)
-    order = ['oracle', 'running_max', 'p2_chunk_max', 'conformal_exact', 'rbult_armB']
+    order = ['oracle', 'running_max', 'p2_chunk_max', 'conformal_exact',
+             'rbult_armB', 'rbult_retargeted']
     for val, lab in [('breach_rate', f'breach rate (target {ALPHA}) — calibration'),
                      ('width_vs_oracle', 'final width / oracle width — 1.00 is ideal'),
                      ('mean_width_vs_oracle', 'mean width / oracle width')]:
