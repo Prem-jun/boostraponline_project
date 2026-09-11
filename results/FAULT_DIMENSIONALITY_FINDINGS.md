@@ -32,16 +32,19 @@ only the harmful half.
 Dimensions flagged per fault chunk, at $\alpha_{\text{dim}} = \alpha_{\text{sys}}/D$
 (Bonferroni) with the chunk rule $C = \lceil 0.05k \rceil$:
 
-| Dataset | $D$ | fault chunks | flag **0** dims | flag exactly 1 | median | p90 | max | median as % of $D$ |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| AI4I 2020 | 5 | 94 | 3.2% | 22.3% | 2 | 3 | 4 | 40% |
-| MetroPT-3 | 7 | 35 | **85.7%** | 2.9% | **0** | 1.6 | 3 | 0% |
-| Water Pump | 10 | 36 | 0.0% | 0.0% | **9** | 10 | 10 | **90%** |
-| TEP Mode 1 | 34 | 2891 | 30.4% | 9.5% | 3 | 8 | 15 | 9% |
-| TEP Mode 3 | 34 | 2891 | 22.7% | 12.1% | 3 | 13 | 18 | 9% |
+| Dataset | $D$ | fault chunks | in-control (held out) | flag **0** dims | flag exactly 1 | median | p90 | max | median as % of $D$ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| AI4I 2020 | 5 | 94 | 3 | 3.2% | 22.3% | 2 | 3 | 4 | 40% |
+| MetroPT-3 | 7 | 35 | 741 | **85.7%** | 2.9% | **0** | 2 | 3 | 0% |
+| Water Pump | 10 | 36 | 203 | 0.0% | 0.0% | **9** | 10 | 10 | **90%** |
+| TEP Mode 1 | 34 | 2800 | 50 | 46.0% | 6.2% | 1 | 8 | 13 | 3% |
+| TEP Mode 3 | 34 | 2799 | 50 | 37.7% | 12.1% | 2 | 12 | 16 | 6% |
+| TEP Mode 4 | 34 | 2765 | 50 | 38.2% | 8.9% | 3 | 13 | 14 | 9% |
+| TEP Mode 5 | 34 | 2783 | 50 | 45.7% | 10.4% | 1 | 8 | 13 | 3% |
 
-**Faults are sparse, not dense** — median 3 of 34 dimensions on TEP, and on MetroPT-3 the
-majority of fault chunks flag *no* dimension at all at this level. Only Water Pump is dense.
+**Faults are sparse, not dense** — median 1–3 of 34 dimensions across the four TEP modes,
+38–46% of TEP fault chunks flag *no* dimension at all, and on MetroPT-3 that figure is 85.7%.
+Only Water Pump is dense.
 
 This corrects a reading taken from an earlier version of this measurement that reported
 23–25 of 34 dimensions on TEP. That version scored every dataset at
@@ -61,17 +64,19 @@ chart operates in. Dimensionality is meaningful only relative to a stated level.
 | | | $k=2$ | 0.01000 | 100.0% | 43.8% |
 | | | **$k=5$** | 0.02500 | **100.0%** | **6.4%** |
 | | | $k=10$ | 0.05000 | 72.2% | 0.5% |
-| TEP Mode 1 | 34 | **$k=1$ *(current)*** | 0.00147 | **69.6%** | 0.0%¹ |
-| | | $k=2$ | 0.00294 | 62.1% | 0.0%¹ |
-| | | $k=7$ | 0.01029 | 37.8% | 0.0%¹ |
-| | | $k=34$ | 0.05000 | 0.0% | 0.0%¹ |
-| TEP Mode 3 | 34 | **$k=1$ *(current)*** | 0.00147 | **77.3%** | 0.0%¹ |
-| | | $k=2$ | 0.00294 | 66.8% | 0.0%¹ |
-| | | $k=7$ | 0.01029 | 45.8% | 0.0%¹ |
+| TEP Mode 1 | 34 | **$k=1$ *(current)*** | 0.00147 | **54.0%** | 0.0% |
+| | | $k=2$ | 0.00294 | 48.9% | 0.0% |
+| | | $k=7$ | 0.01029 | 33.6% | 0.0% |
+| TEP Mode 3 | 34 | **$k=1$ *(current)*** | 0.00147 | **62.3%** | 0.0% |
+| | | $k=2$ | 0.00294 | 51.8% | 0.0% |
+| | | $k=7$ | 0.01029 | 36.3% | 0.0% |
+| TEP Mode 4 | 34 | **$k=1$ *(current)*** | 0.00147 | **61.8%** | 0.0% |
+| TEP Mode 5 | 34 | **$k=1$ *(current)*** | 0.00147 | **54.3%** | 0.0% |
 | AI4I 2020 | 5 | $k=1$ *(current)* | 0.01000 | 96.8% | 100.0%¹ |
 | | | $k=5$ | 0.05000 | 21.3% | 0.0%¹ |
 
-¹ Estimated from **2–3 in-control chunks**. See §4.
+¹ Estimated from **3 in-control chunks**, so AI4I's false-alarm column carries no weight. Every
+TEP figure now rests on **50** held-out in-control chunks. See §4.
 
 ## 3. The finding
 
@@ -85,38 +90,44 @@ detection-limited.**
   14.3% to 57.1% at essentially unchanged FAR. Note the driver: raising $k$ alone can only
   *lower* detection, so the $4\times$ gain comes from half (a), the doubled
   $\alpha_{\text{dim}}$ narrowing the interval — not from the relaxed alarm rule.
-- **TEP**, the high-$D$ case the proposal was designed for, shows **no gain at all**.
-  Detection falls monotonically with $k$ (69.6% → 62.1% → 51.2% → 37.8% → 1.7% → 0%) while
-  the measured FAR is already 0. When there is no false-alarm budget left to spend, a
-  stricter rule can only cost detection.
+- **TEP**, the high-$D$ case the proposal was designed for, shows **no gain on any of the
+  four modes**. $k=1$ is optimal everywhere and detection falls monotonically with $k$ — on
+  Mode 3, 62.3% → 51.8% → 40.8% → 36.3% → 13.1% → 0% — while the measured FAR stays at 0.0%
+  against **50 held-out in-control chunks per mode**. When there is no false-alarm budget
+  left to spend, a stricter rule can only cost detection.
 
 So the proposal is sound, and it addresses a real defect — but not the one it was aimed at.
 It does not fix high-$D$ behaviour. It fixes charts that alarm too often, and Water Pump is
 the only unambiguous instance in the suite.
 
-## 4. Limitations, and they are severe
+## 4. Limitations
 
-- **Three of eight datasets could not be evaluated at all.** Industrial Pump has 0 in-control
-  chunks, TEP Mode 4 has 1 and TEP Mode 5 has 3 — too few to split into fit and evaluation
-  halves.
-- **The false alarm column is unusable on AI4I and TEP.** After the split, AI4I and TEP
-  Mode 1 leave 3 held-out in-control chunks and TEP Mode 3 leaves 2. TEP's "0.0% FAR" is 0/3
-  and 0/2. The conclusion that $k=1$ is optimal on TEP therefore rests on the detection
-  column alone, where it is close to tautological: with no measurable false alarms, a
-  stricter rule has nothing to buy. **A genuine TEP verdict needs in-control data this
-  benchmark does not contain.**
-- Only MetroPT-3 (741 held-out in-control chunks) and Water Pump (203) support both columns.
-  The two conclusions worth carrying forward come from those two datasets.
+> **Corrected 11 Sep 2026.** The first version of this file reported that TEP had only 1–5
+> in-control chunks per mode and concluded that its false-alarm column was unusable and its
+> verdict near-tautological. **That was a bug in this script, not a property of the data.**
+> Within-run differencing leaves 599 samples per run, but the script still cut chunks at 600,
+> so chunk boundaries drifted against run boundaries and almost every chunk straddled two
+> runs — and with only 100 normal runs out of ~2,900, nearly every chunk picked up a fault.
+> `exp_tep_benchmark.py` passes $k = 599$ and was always correct, so no committed benchmark
+> result was affected. With $k = 599$ every mode has exactly **100** in-control chunks, 50
+> after the fit/eval split, and all four modes are evaluable. The TEP verdict is now supported
+> by a real false-alarm estimate rather than by the detection column alone.
+
+- **Two of eight datasets still cannot be evaluated.** Industrial Pump has 0 in-control
+  chunks; AI4I 2020 has 6, leaving 3 after the split, so its 100.0% and 0.0% FAR figures
+  carry no weight.
+- Six datasets support both columns: MetroPT-3 (741 held-out in-control chunks), Water Pump
+  (203) and the four TEP modes (50 each).
 - The reference limits are empirical quantiles, not RBULT. This isolates the rule from the
   estimator deliberately, but it means the numbers are an **upper bound** on what RBULT would
-  achieve — RBULT's intervals are 1.01–1.58x wider than the oracle under arm B, so its
-  detection would be lower at every $k$.
+  achieve — RBULT's intervals are wider than this reference under arm B, so its detection
+  would be lower at every $k$.
 
 ## 5. What follows
 
 $k$ should be a parameter, not a constant, and its value is dataset-dependent: the best $k$
-measured here is 1 (TEP), 2 (MetroPT-3) and 5 (Water Pump). A single fixed $\kappa = k/D$
-would be wrong on at least one dataset in the suite.
+measured here is 1 on all four TEP modes, 2 on MetroPT-3 and 5 on Water Pump. A single fixed
+$\kappa = k/D$ would be wrong on at least one dataset in the suite.
 
 Before implementing, note that half (a) carries the gain on MetroPT-3 and half (b) carries it
 on Water Pump. If the aim is detection rather than false-alarm control, **the alternative

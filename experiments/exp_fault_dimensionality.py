@@ -61,6 +61,7 @@ _buf = io.StringIO()
 
 ALPHA_SYS = 0.05
 CHUNK_ALARM_RATE = 0.05
+RUN_LENGTH = 600   # TEP simulation run length, before differencing
 
 DATASETS = [
     ('AI4I 2020', 'ai4i', 100, False),
@@ -85,7 +86,7 @@ def k_grid(D):
     return sorted(set(k for k in ks if 1 <= k <= D))
 
 
-def within_run_difference(df, features, label_col, run_length=600):
+def within_run_difference(df, features, label_col, run_length=RUN_LENGTH):
     """First-order difference inside each simulation run, never across runs -- the same
     transform exp_tep_benchmark applies. Each run loses its first sample."""
     n_runs = len(df) // run_length
@@ -138,6 +139,14 @@ def analyse(name, key, k, do_diff):
         df, features, label_col = load(key)
     if do_diff:
         df = within_run_difference(df, features, label_col)
+        # Differencing costs one sample per run, so runs are now RUN_LENGTH - 1 long. The
+        # chunk size has to follow, or chunk boundaries drift against run boundaries and
+        # almost every chunk straddles two runs. At k = 600 on differenced 599-sample runs
+        # that collapsed the in-control count from 100 to 5/4/1/3 across the four modes and
+        # made the false-alarm column look unusable -- a bug in this script, not a property
+        # of the dataset. exp_tep_benchmark.py already passes k = 599 for its differenced
+        # runs; this matches it.
+        k = RUN_LENGTH - 1
 
     D = len(features)
     C = max(1, int(math.ceil(CHUNK_ALARM_RATE * k)))
@@ -182,7 +191,8 @@ def analyse(name, key, k, do_diff):
 if __name__ == '__main__':
     all_rows, all_dist = [], []
     for name, key, k, dd in DATASETS:
-        print(f'\n=== {name} (D from loader, k={k}{", differenced" if dd else ""}) ===', flush=True)
+        k_used = (RUN_LENGTH - 1) if dd else k
+        print(f'\n=== {name} (k={k_used}{", differenced" if dd else ""}) ===', flush=True)
         rows, dist = analyse(name, key, k, dd)
         if rows is None:
             continue
