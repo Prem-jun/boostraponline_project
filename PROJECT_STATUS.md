@@ -1,50 +1,48 @@
-# Paper 1 (RBULT-SPC) — current status
+# Paper 1 (RBULT-SPC) — สถานะปัจจุบัน
 
-**Last updated:** 11 September 2026
-**Branch:** `fwer-alpha-driven-filter`, 6 commits ahead of
-`spc-threshold-rule-and-fair-baselines` (`e4734c9`), not yet pushed or merged.
+**ปรับปรุงล่าสุด:** 11 กันยายน 2026
+**Branch:** `fwer-alpha-driven-filter` นำหน้า `spc-threshold-rule-and-fair-baselines`
+(`e4734c9`) อยู่ 7 commit ยังไม่ push และยังไม่ merge
 
-This file is the single place to find what has been measured, what the numbers currently
-say, and what is known to be wrong. It exists because several important findings lived only
-in commit messages and were not reachable from any document.
+ไฟล์นี้เป็นที่เดียวที่รวมว่า**วัดอะไรไปแล้ว ตัวเลขบอกอะไร และรู้แล้วว่าอะไรผิด** สร้างขึ้นเพราะมีข้อค้นพบสำคัญหลายอย่างที่อยู่แค่ใน
+commit message และเข้าถึงจากเอกสารไหนไม่ได้เลย
 
-**Verdict on publication readiness: not yet submittable to a Q1 journal.** Three blockers,
-listed in §5.
+**บทสรุปความพร้อมตีพิมพ์: ยังส่ง Q1 ไม่ได้** มีตัวบล็อก 3 ข้อ อยู่ใน §5
 
 ---
 
-## 1. What is being tested, and where
+## 1. ทดสอบอะไร ที่ไหน
 
-| Tier | Data | Purpose | Script |
+| Tier | ข้อมูล | วัตถุประสงค์ | สคริปต์ |
 |---|---|---|---|
-| **Tier 1** | 5 synthetic 1D distributions × 7 noise scenarios | Correctness against a **known** answer | `experiments/exp_1d_noise_benchmark.py` |
-| **Tier 2** | 8 real multivariate streams | Behaviour on real data, against 3 baselines | `exp_spc_benchmark.py`, `exp_metropt3_benchmark.py`, `exp_pump_benchmark.py`, `exp_waterpump_benchmark.py`, `exp_tep_benchmark.py` |
+| **Tier 1** | 5 การแจกแจง 1D สังเคราะห์ × 7 ฉาก noise | ความถูกต้องเทียบกับคำตอบที่**รู้จริง** | `experiments/exp_1d_noise_benchmark.py` |
+| **Tier 2** | 8 สตรีมหลายตัวแปรจากงานจริง | พฤติกรรมบนข้อมูลจริง เทียบกับ 3 baseline | `exp_spc_benchmark.py`, `exp_metropt3_benchmark.py`, `exp_pump_benchmark.py`, `exp_waterpump_benchmark.py`, `exp_tep_benchmark.py` |
 
-Supporting studies:
+การศึกษาเสริม:
 
-| Question | Script | Findings file |
+| คำถาม | สคริปต์ | ไฟล์ผล |
 |---|---|---|
-| Does the Bonferroni correction reach the estimator? | `exp_alpha_filter_ablation.py` | `results/FWER_ALPHA_FILTER_FINDINGS.md` |
-| How many dimensions does a fault touch? Would k-FWER help? | `exp_fault_dimensionality.py` | `results/FAULT_DIMENSIONALITY_FINDINGS.md` |
-| What is the latency *distribution*, not its mean? | `profile_latency.py` | `results/latency_profile.csv` |
-| Can the boundaries be allowed to contract? | `exp_contraction_ablation.py` | negative result, in the script docstring |
-| What kind of data is each Tier 2 dataset? | `profile_tier2_datasets.py` | `results/tier2_dataset_profile.csv` |
-| Does Bonferroni actually control joint FAR? | **designed, not built** | `experiments/DESIGN_synthetic_fwer_validation.md` |
+| การแก้ Bonferroni ไปถึงตัวประมาณจริงหรือไม่ | `exp_alpha_filter_ablation.py` | `results/FWER_ALPHA_FILTER_FINDINGS.md` |
+| ความผิดปกติกระทบกี่มิติ k-FWER จะช่วยไหม | `exp_fault_dimensionality.py` | `results/FAULT_DIMENSIONALITY_FINDINGS.md` |
+| การกระจายของ latency (ไม่ใช่ค่าเฉลี่ย) | `profile_latency.py` | `results/latency_profile.csv` |
+| เปิดให้ขอบเขตหดตัวได้ไหม | `exp_contraction_ablation.py` | ผลลบ อยู่ใน docstring ของสคริปต์ |
+| ข้อมูล Tier 2 แต่ละชุดมีลักษณะอย่างไร | `profile_tier2_datasets.py` | `results/tier2_dataset_profile.csv` |
+| Bonferroni คุม joint FAR ได้จริงหรือไม่ | **ออกแบบแล้ว ยังไม่ได้สร้าง** | `experiments/DESIGN_synthetic_fwer_validation.md` |
 
-Narrative documents:
+เอกสารเชิงบรรยาย:
 
-| File | Language | Contents |
+| ไฟล์ | ภาษา | เนื้อหา |
 |---|---|---|
-| `paper1_experiment_summary.md` | Thai | Full overview, metric definitions, 19-item changelog |
-| `section_experimental_results.md` | English | Workflow traced to code, FWER formulations, dataset characterisation |
-| `results/TIER2_RERUN_SUMMARY.md` | English | Main Tier 2 report |
-| `results_1d_noise_benchmark/TIER1_ARM_B_MIGRATION.md` | English | Tier 1 migration to arm B, oracle scoring |
+| `paper1_experiment_summary.md` | ไทย | ภาพรวมทั้งหมด นิยามเมตริก changelog 19 รายการ |
+| `section_experimental_results.md` | อังกฤษ | ขั้นตอนการทำงานที่สืบย้อนถึงโค้ดจริง สูตร FWER ลักษณะข้อมูล |
+| `results/TIER2_RERUN_SUMMARY.md` | อังกฤษ | รายงานหลักของ Tier 2 |
+| `results_1d_noise_benchmark/TIER1_ARM_B_MIGRATION.md` | อังกฤษ | การย้าย Tier 1 มา arm B และการเทียบกับ oracle |
 
 ---
 
-## 2. The datasets, and a structural problem with them
+## 2. ชุดข้อมูล และปัญหาเชิงโครงสร้างของมัน
 
-| Dataset | $D$ | $N$ | $k$ | chunks | **in-control** | fault |
+| ชุดข้อมูล | $D$ | $N$ | $k$ | chunk | **in-control** | fault |
 |---|---:|---:|---:|---:|---:|---:|
 | AI4I 2020 | 5 | 10,000 | 100 | 100 | **6** | 94 |
 | MetroPT-3 | 7 | 1,516,948 | 1000 | 1517 | **1482** | 35 |
@@ -55,196 +53,179 @@ Narrative documents:
 | TEP Mode 4 | 34 | 1,716,135 | 600 | 2861 | **1** | 2860 |
 | TEP Mode 5 | 34 | 1,726,917 | 600 | 2879 | **3** | 2876 |
 
-(TEP counts are after within-run differencing, which is the configuration in use.)
+(ตัวเลขของ TEP เป็นค่าหลังทำ within-run differencing ซึ่งเป็นการตั้งค่าที่ใช้อยู่จริง)
 
-**Only MetroPT-3 and Water Pump can support a false-alarm estimate.** Everything else has
-between 0 and 6 in-control chunks. Industrial Pump has none at all, so its chunk FAR and
-$\text{ARL}_0$ are undefined, not zero — the code now returns `NaN` and the benchmark prints
-a warning. Any table column that depends on in-control behaviour is unreadable for six of
-the eight datasets, and any experiment needing a held-out in-control split can only use two.
+**มีเพียง MetroPT-3 กับ Water Pump ที่ประเมิน false alarm ได้** ที่เหลือมี in-control chunk อยู่ระหว่าง 0 ถึง 6 อัน
+Industrial Pump ไม่มีเลยแม้แต่อันเดียว chunk FAR และ $\text{ARL}_0$ ของมันจึง**ไม่นิยาม ไม่ใช่ศูนย์** — ตอนนี้โค้ดคืน `NaN`
+และ benchmark พิมพ์คำเตือน
 
-Only MetroPT-3 and Water Pump are genuine time series. AI4I 2020 and Industrial Pump have
-lag-1 autocorrelation of 0.008 and 0.001; TEP is 2,900 independent simulation runs
-concatenated.
+ผลคือ **คอลัมน์ใดก็ตามที่ขึ้นกับพฤติกรรมตอน in-control จะอ่านไม่ได้ใน 6 จาก 8 ชุด** และการทดลองใดที่ต้องแบ่ง
+in-control เป็น fit/eval ทำได้แค่ 2 ชุดเท่านั้น
+
+อีกประเด็น: **มีแค่ MetroPT-3 กับ Water Pump ที่เป็น time series แท้** — AI4I 2020 กับ Industrial Pump มี lag-1
+autocorrelation 0.008 และ 0.001 ส่วน TEP คือการรันจำลองอิสระ 2,900 รอบนำมาต่อกัน
 
 ---
 
-## 3. Where the numbers stand
+## 3. ตัวเลขปัจจุบัน
 
-### The alpha-driven filter (arm B) is the adopted configuration
+### arm B (alpha-driven filter) คือการตั้งค่าที่ใช้อยู่
 
-Arm A used a fixed $\theta = 3.0$ spike filter. Because interval width is determined
-*entirely* by that filter, $\alpha_{\text{dim}}$ was computed and reported but never reached
-the estimator. Arm B sets $\theta$ to the $(1-\alpha_{\text{dim}})$ quantile per chunk.
+arm A ใช้ตัวกรองสไปก์ที่ $\theta = 3.0$ ตายตัว และเนื่องจากความกว้างของช่วงถูกกำหนดโดยตัวกรองนี้**ทั้งหมด**
+$\alpha_{\text{dim}}$ จึงถูกคำนวณและรายงานออกมาแต่**ไม่เคยไปถึงตัวประมาณเลย** ส่วน arm B ตั้ง $\theta$ เป็น quantile
+ที่ $(1-\alpha_{\text{dim}})$ ในแต่ละ chunk
 
-| | arm A | **arm B (adopted)** |
+| | arm A | **arm B (ที่ใช้อยู่)** |
 |---|---:|---:|
 | joint coverage | 17.87% – 99.55% | **98.22% – 99.98%** |
 | per-dim FAR ÷ $\alpha_{\text{dim}}$ | 0.09 – **63.7** | **0.004 – 0.36** |
-| efficiency vs reference width | 0.31 – 1.36 | 1.01 – 1.58 ⚠️ *(see §4)* |
+| efficiency เทียบความกว้างอ้างอิง | 0.31 – 1.36 | 1.01 – 1.58 ⚠️ *(ดู §4)* |
 | $\text{ARL}_1$ | 1.02 – 5.25 | **3.00 – 31.14** |
 
-Arm B fixes the joint-coverage collapse and **overshoots in the other direction**: the
-per-dimension rate now sits 3× to 250× *below* its own target. Joint FAR passes on every
-dataset, but vacuously — the union bound is never approached, so it is never tested.
+arm B แก้การล่มของ joint coverage ได้ แต่**เกินเลยไปอีกทาง** — อัตรารายมิติตอนนี้อยู่**ต่ำกว่า**เป้าของตัวเอง 3 ถึง 250 เท่า
+joint FAR ผ่านเกณฑ์ทุกชุดข้อมูล **แต่ผ่านแบบไม่มีความหมาย** เพราะ union bound ไม่เคยถูกแตะ จึงไม่เคยถูกทดสอบ
 
-### Resources
+### ทรัพยากร
 
 | | |
 |---|---|
-| Algorithmic state at $D=34$ | **3.23 KB**, independent of stream length — 180× less than the sliding-window bootstrap's 582.87 KB |
-| Process resident set | 142.4 MB (the Python scientific stack) — ~44,000× larger, and *not* what the $O(D)$ claim is about |
-| Latency, median | 1.89 – 21.04 ms per chunk |
-| Latency, worst observed | 1,540 – 12,102 ms |
-| Utilization at worst case, $U = C/T$ | MetroPT-3 **0.0181%**, Water Pump **0.0171%** |
+| algorithmic state ที่ $D=34$ | **3.23 KB** ไม่ขึ้นกับความยาวสตรีม — น้อยกว่า sliding-window bootstrap (582.87 KB) 180 เท่า |
+| process resident set | 142.4 MB (Python scientific stack) — ใหญ่กว่าราว 44,000 เท่า และ**ไม่ใช่**สิ่งที่ข้ออ้าง $O(D)$ พูดถึง |
+| latency, median | 1.89 – 21.04 ms ต่อ chunk |
+| latency, แย่ที่สุดที่วัดได้ | 1,540 – 12,102 ms |
+| utilization ที่ worst case, $U = C/T$ | MetroPT-3 **0.0181%**, Water Pump **0.0171%** |
 
-The per-chunk cost is heavily right-skewed — on all four TEP modes the **mean exceeds the
-95th percentile** — so the mean is not a representative statistic. Only the median is
-reproducible (CV 2.6%); the mean varies 15.5% within a session and 1.6× across sessions on
-identical code and data. Feasibility is therefore argued as utilization against the chunk
-arrival period using a worst-case execution time, not against a millisecond threshold.
+ต้นทุนต่อ chunk เบ้ขวาอย่างรุนแรง — **บน TEP ทั้ง 4 mode ค่าเฉลี่ยสูงกว่า percentile ที่ 95** ค่าเฉลี่ยจึงไม่ใช่สถิติที่แทนภาพรวม
+**มีแค่ median ที่วัดซ้ำได้** (CV 2.6%) ส่วนค่าเฉลี่ยแกว่ง 15.5% ภายใน session เดียว และ 1.6 เท่าข้าม session ทั้งที่โค้ดและข้อมูลเหมือนเดิม
+ความเป็นไปได้ real-time จึงอ้างด้วย utilization เทียบคาบการมาถึงของ chunk โดยใช้ worst-case execution time
+ไม่ใช่เทียบกับเกณฑ์มิลลิวินาทีที่ตั้งขึ้นเอง
 
 ### Tier 1
 
-Against closed-form quantiles of the generating distribution (a real oracle):
+เทียบกับ quantile รูปปิดของการแจกแจงที่ใช้สร้างข้อมูล (เป็น oracle จริง):
 
-| Scenario | Cumulative Online | **RBULT** | Traditional Offline |
+| ฉาก | Cumulative Online | **RBULT** | Traditional Offline |
 |---|---:|---:|---:|
-| Clean | 2.08 | **1.07** | 1.00 |
-| Impulse spikes 1% | 3.54 | **1.11** | 1.05 |
-| Impulse spikes 5% | 3.62 | 2.92 | 2.08 |
-| Impulse spikes 10% | 3.62 | 3.30 | 2.75 |
+| สะอาด | 2.08 | **1.07** | 1.00 |
+| สไปก์ 1% | 3.54 | **1.11** | 1.05 |
+| สไปก์ 5% | 3.62 | 2.92 | 2.08 |
+| สไปก์ 10% | 3.62 | 3.30 | 2.75 |
 
-The spike filter earns its place at 1% contamination and **fails between 1% and 5%**. Where
-exactly is unmeasured — the grid has no 2% or 3% point.
+ตัวกรองสไปก์**คุ้มค่าที่การปนเปื้อน 1%** และ**พังระหว่าง 1% กับ 5%** จุดที่พังจริงยังไม่ได้วัด เพราะ grid ไม่มีจุด 2% และ 3%
 
 ---
 
-## 4. Known defects in the current results
+## 4. ข้อบกพร่องที่รู้แล้วในผลปัจจุบัน
 
-Listed because they affect numbers already written into the documents.
+ระบุไว้เพราะกระทบตัวเลขที่**เขียนลงเอกสารไปแล้ว**
 
-### 4.1 `efficiency_vs_oracle` uses a contaminated denominator — **not yet fixed**
+### 4.1 `efficiency_vs_oracle` ใช้ตัวหารที่ปนเปื้อน — **ยังไม่ได้แก้**
 
-`oracle_widths()` is called with the whole dataframe, fault rows included, so the reference
-width is inflated by the anomalies the chart is meant to flag.
+`oracle_widths()` ถูกเรียกด้วย dataframe ทั้งก้อน **รวมแถวที่เป็นความผิดปกติ** ความกว้างอ้างอิงจึงถูกทำให้บวมด้วยสิ่งที่ chart
+ควรจะตรวจจับ
 
-| dataset | inflation | reported | corrected |
+| ชุดข้อมูล | ตัวหารบวมขึ้น | ที่รายงานไว้ | ที่ถูกต้อง |
 |---|---:|---:|---:|
 | AI4I 2020 | 1.05× | 1.11 | 1.16 |
 | MetroPT-3 | 1.02× | 1.58 | 1.62 |
 | **Water Pump** | **1.34×** | **1.16** | **1.55** |
 
-**The range 1.01–1.58 quoted throughout should be roughly 1.05–1.62.** Every conclusion's
-direction survives, but one specific reading does not: the argument that Water Pump is only
-16% wider than reference while its FAR sits 250× below target, and that the miscalibration
-is therefore *tail shape rather than width*. At 55% wider that no longer follows. That
-argument appears in `section_experimental_results.md` and in the interpretation table of
-`DESIGN_synthetic_fwer_validation.md`.
+**ช่วง 1.01–1.58 ที่อ้างอยู่ทุกที่ควรเป็นราว 1.05–1.62** ทิศทางของข้อสรุปทุกข้อยังอยู่ แต่มีข้อสรุปหนึ่งที่**ไม่รอด**:
+ข้อโต้แย้งที่ว่า Water Pump กว้างกว่าค่าอ้างอิงแค่ 16% ทั้งที่ FAR ต่ำกว่าเป้า 250 เท่า จึงสรุปว่าความคลาดเคลื่อนมาจาก
+*รูปทรงของหาง ไม่ใช่ความกว้าง* — ถ้าค่าจริงคือกว้างเกิน 55% ข้อสรุปนั้นไม่ตามมาอีกต่อไป ข้อโต้แย้งนี้ปรากฏใน
+`section_experimental_results.md` และในตารางตีความของ `DESIGN_synthetic_fwer_validation.md`
 
-Also a naming problem: Tier 2's reference is an **in-sample empirical quantile**, not an
-oracle. Only Tier 1 has a true oracle.
+อีกเรื่องคือชื่อ: ค่าอ้างอิงของ Tier 2 เป็น **empirical quantile แบบ in-sample ไม่ใช่ oracle** มีแค่ Tier 1 ที่มี oracle จริง
 
-### 4.2 Tier 2 has no RNG seeding
+### 4.2 Tier 2 ยังไม่ seed RNG
 
-The bootstrap resampling is unseeded, so results move on every run. Re-running AI4I
-unchanged shifted coverage 99.84% → 99.76% and joint 99.27% → 98.89%. Tier 1 is now seeded;
-Tier 2 is not.
+การ resample ของ bootstrap ไม่ได้ seed ผลจึงขยับทุกครั้งที่รัน การรัน AI4I ซ้ำโดยไม่แก้อะไรทำให้ coverage เปลี่ยนจาก
+99.84% เป็น 99.76% และ joint จาก 99.27% เป็น 98.89% ตอนนี้ Tier 1 seed แล้ว Tier 2 ยังไม่
 
-### 4.3 Tier 1's clean-stream results do not test streaming
+### 4.3 ผลของ Tier 1 บนสตรีมสะอาดไม่ได้ทดสอบส่วน streaming
 
-Over 100 chunks the boundary moves **0–3 times** and the bootstrap fires **0–5 times**; on
-clean F-Distribution and Uniform it never moves at all. The benchmark's own
-`Sigma_L_Stability` / `Sigma_R_Stability` recorded this all along — **79 of 210** RBULT rows
-have both at exactly 0.0, against 0 of 210 for both baselines.
+ตลอด 100 chunk ขอบเขตขยับ **0–3 ครั้ง** และ bootstrap ทำงาน **0–5 ครั้ง** บน F-Distribution และ Uniform ที่สะอาดไม่ขยับเลย
+เมตริกของ benchmark เองบันทึกเรื่องนี้ไว้ตลอด — `Sigma_L_Stability` / `Sigma_R_Stability` มีค่า 0.0 พอดีทั้งคู่ใน
+**79 จาก 210 แถว** ของ RBULT เทียบกับ 0 จาก 210 ของทั้งสอง baseline
 
-The data is i.i.d. from a fixed distribution, so the first filtered chunk already spans
-nearly the whole support. Tier 1's clean-stream figures therefore measure a **one-shot
-estimator on a single chunk**, not streaming adaptation. Only Tier 2 exercises the streaming
-behaviour (37–73 boundary moves per 300 chunks, 33–258 bootstrap calls).
+สาเหตุคือข้อมูลเป็น i.i.d. จากการแจกแจงคงที่ chunk แรกที่ผ่านตัวกรองจึงครอบคลุมพิสัยเกือบทั้งหมดไปแล้ว
+**ตัวเลขของ Tier 1 บนสตรีมสะอาดจึงวัดตัวประมาณแบบ one-shot บน chunk เดียว ไม่ใช่การปรับตัวแบบสตรีม**
+มีแค่ Tier 2 ที่ทดสอบพฤติกรรมสตรีมจริง (ขอบขยับ 37–73 ครั้งต่อ 300 chunk, bootstrap ทำงาน 33–258 ครั้ง)
 
-Practical consequence: **do not run mechanism ablations on Tier 1** — they come back inert.
+ผลในทางปฏิบัติ: **อย่ารัน ablation ของกลไกใด ๆ บน Tier 1** เพราะจะได้ผลนิ่งเสมอ
 
-### 4.4 Detection has never been measured under arm B
+### 4.4 ยังไม่เคยวัด detection ภายใต้ arm B
 
-`exp_alpha_filter_ablation.py` records coverage, width and ARL but no AUC or per-class
-violation counts. The arm-A AUC figures were deleted rather than carried forward, since they
-describe a configuration no longer in use.
+`exp_alpha_filter_ablation.py` เก็บ coverage, width และ ARL แต่ไม่เก็บ AUC หรือจำนวน violation รายคลาส
+ตัวเลข AUC ของ arm A ถูกลบทิ้งแทนที่จะยกมาใช้ต่อ เพราะอธิบายการตั้งค่าที่เลิกใช้แล้ว
 
 ---
 
-## 5. Blockers for a Q1 submission
+## 5. ตัวบล็อกการส่ง Q1
 
-1. **Detection is unmeasured under the adopted configuration.** $\text{ARL}_1$ degrades
-   9–31× from arm A to arm B and there is no AUC for arm B at all. An SPC paper without
-   detection numbers for its own proposed configuration will not survive review.
-2. **The FWER claim is unsupported.** Under arm A the correction never reached the
-   estimator; under arm B it binds but overshoots so far that the bound is never tested. No
-   controlled validation exists — the design is written but not built.
-3. **Six of eight datasets cannot support a false-alarm estimate** (§2), so most comparison
-   columns are unreadable.
+1. **ยังไม่ได้วัด detection ของการตั้งค่าที่เสนอ** — $\text{ARL}_1$ แย่ลง 9–31 เท่าจาก arm A ไป arm B และไม่มี AUC ของ arm B เลย
+   paper SPC ที่ไม่มีตัวเลข detection ของการตั้งค่าตัวเองจะไม่ผ่านการทบทวน
+2. **ข้ออ้าง FWER ยังไม่ถูกพิสูจน์** — ภายใต้ arm A การแก้ไม่เคยไปถึงตัวประมาณ ภายใต้ arm B binding แล้วแต่เกินเลยไปมากจน
+   ขอบเขตไม่เคยถูกทดสอบ และยังไม่มีการตรวจสอบแบบควบคุม (ออกแบบไว้แล้วแต่ยังไม่ได้สร้าง)
+3. **6 จาก 8 ชุดข้อมูลประเมิน false alarm ไม่ได้** (§2) คอลัมน์เปรียบเทียบส่วนใหญ่จึงอ่านไม่ได้
 
-### The claim the numbers actually support
+### ข้ออ้างที่ตัวเลขรองรับจริง
 
-> RBULT-SPC achieves statistical performance **comparable** to full-history baselines while
-> holding $O(D)$ state instead of $O(N \cdot D)$.
+> RBULT-SPC ให้ประสิทธิภาพทางสถิติ **เทียบเท่า** baseline ที่เก็บประวัติทั้งหมด โดยใช้สถานะ $O(D)$
+> แทน $O(N \cdot D)$
 
-Not "better". The full-history percentile calibrates more accurately in Tier 1 (0.11/0.15
-against 0.47/2.64), and the bootstrap baseline ties or beats on chunk-level FAR in Tier 2.
-This is a **systems** contribution, not a statistical one, and should be written that way.
+**ไม่ใช่ "ดีกว่า"** — full-history percentile calibrate ได้แม่นกว่าใน Tier 1 (0.11/0.15 เทียบกับ 0.47/2.64)
+และ bootstrap baseline เสมอหรือดีกว่าเราที่ chunk-level FAR ใน Tier 2
+นี่คือ **systems contribution ไม่ใช่ statistical contribution** และควรเขียนให้ตรงแบบนั้น
 
-### Minimum path
+### เส้นทางที่สั้นที่สุด
 
-| # | Task | Effort |
+| # | งาน | เวลา |
 |---|---|---|
-| 1 | Measure arm-B detection — AUC and power at matched in-control rate | 1–2 days |
-| 2 | Build the synthetic FWER validation (design complete) | ~4 h compute + analysis |
-| 3 | Fix the contaminated denominator (§4.1) and propagate | hours |
-| 4 | Seed the Tier 2 RNG and re-run | 1 day |
-| 5 | Restrict false-alarm claims to the two evaluable datasets | — |
+| 1 | วัด detection ของ arm B — AUC และ power ที่อัตรา in-control เท่ากัน | 1–2 วัน |
+| 2 | สร้าง synthetic FWER validation (ออกแบบเสร็จแล้ว) | ~4 ชม. compute + วิเคราะห์ |
+| 3 | แก้ตัวหารที่ปนเปื้อน (§4.1) แล้วไล่แก้เอกสาร | ไม่กี่ชั่วโมง |
+| 4 | seed RNG ของ Tier 2 แล้วรันใหม่ | 1 วัน |
+| 5 | จำกัดข้ออ้างเรื่อง false alarm ไว้ที่ 2 ชุดที่ประเมินได้ | — |
 
-**Journal:** ESWA fits better than *Information Sciences*, which scrutinises theory harder —
-and theory is currently the weakest part.
-
----
-
-## 6. Settled questions, so they are not reopened
-
-**Boundary contraction is unreachable by design.** The two `# Prevent shrinking` clamps in
-`_run_expansion_loop` are the second line of defence and never the binding one. The loop is
-gated earlier on `difference > 0`, meaning the observed tail carries *more* mass than the
-fitted distribution predicts — evidence the interval is too **narrow**. Our failure mode is
-the opposite, so the loop is skipped. Verified: with the clamps removed, and with the loop
-forced to run every chunk, results are identical with zero contraction steps. Enabling
-contraction needs a new path, and since the tail bin is typically empty when the interval is
-too wide, an inward target cannot come from the bootstrap at all. That is **Paper 2 scope**.
-
-**k-FWER ("cover 80% of dimensions instead of all") helps false alarms, not high-$D$
-detection.** Lehmann & Romano (2005) give a valid generalized Bonferroni
-$\alpha_{\text{dim}} = k\alpha_{\text{sys}}/D$. Measured: it helps only where the current
-rule is false-alarm-limited. Water Pump improves (FAR 77.8% → 6.4% at $k=5$, detection
-unchanged at 100%); MetroPT-3 improves (detection 14.3% → 57.1% at $k=2$, but from the
-larger $\alpha_{\text{dim}}$, not the relaxed rule); **TEP at $D=34$, the target case, gains
-nothing** — detection falls monotonically with $k$. Faults are **sparse** at the Bonferroni
-level: median 3 of 34 dimensions on TEP, and on MetroPT-3 85.7% of fault chunks flag none.
-If the goal is $\text{ARL}_1$, Benjamini–Hochberg FDR is the better thing to try next, since
-it keeps the "one dimension is enough" rule that TEP needs.
+**วารสาร:** ESWA เหมาะกว่า *Information Sciences* ซึ่งตรวจทฤษฎีหนักกว่า — และทฤษฎีคือจุดที่อ่อนที่สุดของเราตอนนี้
 
 ---
 
-## 7. Session log — 8 September 2026
+## 6. คำถามที่ปิดแล้ว เพื่อไม่ให้กลับมาเสียเวลาซ้ำ
 
-| commit | what |
+**การหดตัวของขอบเขตเข้าไม่ถึงโดยโครงสร้าง** — clamp สองบรรทัดที่เขียนว่า `# Prevent shrinking` ใน
+`_run_expansion_loop` เป็นด่านที่สอง และไม่เคยเป็นด่านที่ binding เลย ลูปถูกกั้นก่อนหน้านั้นด้วยเงื่อนไข
+`difference > 0` ซึ่งแปลว่ามวลที่หาง**มากกว่า**ที่การแจกแจงที่ fit ไว้คาดไว้ = หลักฐานว่าช่วง**แคบเกินไป**
+แต่ปัญหาของเราคือตรงกันข้าม ลูปจึงถูกข้าม **ตรวจสอบแล้ว**: ถอด clamp ออก และบังคับให้ลูปทำงานทุก chunk
+ผลออกมาเหมือนเดิมทุกประการ โดยไม่มีการหดแม้แต่ครั้งเดียว การเปิดให้หดตัวต้องเพิ่มเส้นทางใหม่ และเนื่องจาก
+tail bin มักว่างเปล่าตอนที่ช่วงกว้างเกิน เป้าหมายขาเข้าจึงมาจาก bootstrap ไม่ได้เลย — นี่คือ **ขอบเขตของ Paper 2**
+
+**k-FWER (เปลี่ยนจาก "ครอบทุกมิติ" เป็น "ครอบ 80% ของมิติ") ช่วยเรื่อง false alarm ไม่ใช่ detection ที่ $D$ สูง** —
+Lehmann & Romano (2005) ให้ generalized Bonferroni $\alpha_{\text{dim}} = k\alpha_{\text{sys}}/D$ ที่ใช้ได้จริง
+ผลที่วัด: ช่วยเฉพาะตอนที่กฎปัจจุบันติดเพดาน false alarm — Water Pump ดีขึ้น (FAR 77.8% → 6.4% ที่ $k=5$
+detection คง 100%), MetroPT-3 ดีขึ้น (detection 14.3% → 57.1% ที่ $k=2$ แต่มาจาก $\alpha_{\text{dim}}$ ที่โตขึ้น
+ไม่ใช่จากกฎที่ผ่อนลง), **ส่วน TEP ที่ $D=34$ ซึ่งเป็นเคสเป้าหมาย ไม่ได้กำไรเลย** detection ลดลงตาม $k$ ตลอด
+และพบว่า faults เป็นแบบ **sparse** ที่ระดับ Bonferroni — median 3 จาก 34 มิติบน TEP และบน MetroPT-3
+85.7% ของ fault chunk ไม่ติดธงสักมิติ ถ้าเป้าหมายคือ $\text{ARL}_1$ **Benjamini–Hochberg FDR น่าลองกว่า**
+เพราะยังคงกติกา "มิติเดียวก็พอ" ที่ TEP ต้องการ
+
+---
+
+## 7. บันทึก commit (8–11 กันยายน 2026)
+
+| commit | เรื่อง |
 |---|---|
-| `6022c5b` | subsampled P-square, raw-basis arm, full alpha-filter ablation |
-| `19c56e6` | separate algorithmic state from process memory; latency as utilization |
-| `cc8bfa9` | adopt the alpha-driven filter as default, re-run Tier 2 |
-| `a463d49` | refresh every reported figure to arm-B numbers |
-| `51036bf` | latency distribution metrics; repair two arm-A analyses |
-| `aa1e6d9` | finish the arm-B pass on those subsections |
-| `91a4dc6` | rewrite the synthetic FWER design for arm B |
-| `1f56b2a` | fault dimensionality + k-FWER sweep |
-| `37cd048` | **Tier 1 through `RBULTControlChart` so alpha binds** |
-| `f3a4f2d` | Thai changelog |
-| `4d83593` | **Tier 1 scored against the closed-form oracle** |
-| `0ea0fbf` | contraction is unreachable — negative result |
+| `6022c5b` | P-square แบบ subsample, arm ที่ใช้ raw basis, ablation ของ alpha filter ทั้งชุด |
+| `19c56e6` | แยก algorithmic state ออกจาก process memory, latency เป็น utilization |
+| `cc8bfa9` | ใช้ alpha-driven filter เป็นค่าเริ่มต้น และรัน Tier 2 ใหม่ |
+| `a463d49` | ปรับทุกตัวเลขที่รายงานให้เป็นของ arm B |
+| `51036bf` | เมตริกการกระจายของ latency; ซ่อม 2 ย่อหน้าวิเคราะห์ที่ยังเป็น arm A |
+| `aa1e6d9` | ปิดงาน arm B ในสองย่อหน้านั้นให้ครบ |
+| `91a4dc6` | เขียน design ของ synthetic FWER ใหม่ตาม arm B |
+| `1f56b2a` | ความหนาแน่นของมิติที่ผิดปกติ + sweep k-FWER |
+| `37cd048` | **Tier 1 เดินผ่าน `RBULTControlChart` เพื่อให้ alpha ทำงาน** |
+| `f3a4f2d` | changelog ภาษาไทย |
+| `4d83593` | **Tier 1 เทียบกับ oracle รูปปิด** |
+| `0ea0fbf` | การหดตัวเข้าไม่ถึง — ผลลบ |
+| `9099887` | สร้างไฟล์สถานะนี้ |

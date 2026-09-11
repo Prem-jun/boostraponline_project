@@ -1,8 +1,7 @@
 # boostraponline_project
 
-> **Start here:** [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — what has been measured, what the
-> numbers currently say, which results are known to be wrong, and what blocks a Q1
-> submission. Updated 11 Sep 2026.
+> **เริ่มที่นี่:** [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — วัดอะไรไปแล้ว ตัวเลขบอกอะไร
+> ผลไหนที่รู้แล้วว่าผิด และอะไรบล็อกการส่ง Q1 อยู่ (ปรับปรุง 11 ก.ย. 2026)
 
 Online (streaming) bootstrap for non-parametric interval estimation, and its application to
 Statistical Process Control on high-dimensional IoT data streams.
