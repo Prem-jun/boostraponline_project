@@ -23,6 +23,45 @@ Scenarios, matching Tier 1's naming:
   spike_1   1% of points replaced by mu +/- U(4,6) sigma
   spike_5   5% of points replaced the same way
 
+RESULT: contamination does not rescue the filter. RBULT loses every scenario row on
+average, winning 8 of 80 cells. The gap narrows as contamination rises but never closes:
+
+  level scenario    empirical  trad_bs   rbult   rbult/emp
+  0.99  clean          0.0208   0.0197  0.0519       2.50
+  0.99  gawn_0.2       0.0427   0.0420  0.0879       2.06
+  0.99  spike_1        0.2229   0.2263  0.2912       1.31
+  0.99  spike_5        0.6516   0.6473  0.7489       1.15
+  0.999 clean          0.0452   0.0462  0.0631       1.40
+  0.999 spike_5        0.5213   0.5178  0.5438       1.04
+
+The width ratios are worse than the errors suggest. Under contamination RBULT ends up
+WIDER than methods carrying no filter at all -- 1.582 against empirical's 1.443 at 1%
+spikes, 2.498 against 2.303 at 5%. The filter does not merely fail to help; the chart
+absorbs more contamination than an unfiltered percentile does.
+
+WHY: theta controls two things that pull in opposite directions. It sets the filter's
+rejection ceiling at mu* + theta*sigma*, and it is also driven by the depth of the quantile
+being requested. Measured against the 4-6 sigma spikes:
+
+  level  scenario   theta   ceiling (sigma units)
+  0.99   spike_1     4.70   3.77   <- below the spikes: the filter works
+  0.99   spike_5     3.86   5.46
+  0.999  spike_1     4.88   7.25   <- above the spikes: everything passes
+  0.999  spike_5     5.44   8.15
+
+Asking for a deeper level forces theta up, lifting the ceiling above the contamination. A
+second effect compounds it: spikes that get through widen the interval, sigma* = (R-L)/8
+grows with it, and the ceiling rises further. That runaway is what produces intervals wider
+than the unfiltered baselines.
+
+The mechanism predicts its own exception. The only row with wins (0.99/spike_1, 3 of 10) is
+the only row whose ceiling sits below the spike magnitude.
+
+So filtering spikes at m sigma wants theta small, deep quantile estimation wants theta
+large, and keeping the boundary adaptive wants theta > 4 (see exp_theta_critical.py). One
+parameter cannot serve all three. Decoupling the filter threshold from the requested level
+is a structural change, not a tuning exercise.
+
 One tension worth stating before looking at the numbers: the deeper the target level, the
 harder contamination is to separate from legitimate extremes. At c = 0.999 on a standard
 normal the target is 3.29 sigma, and the spikes sit at 4-6 sigma -- close enough that no
