@@ -28,6 +28,9 @@ commit message และเข้าถึงจากเอกสารไห�
 | เปิดให้ขอบเขตหดตัวได้ไหม | `exp_contraction_ablation.py` | ผลลบ อยู่ใน docstring ของสคริปต์ |
 | ข้อมูล Tier 2 แต่ละชุดมีลักษณะอย่างไร | `profile_tier2_datasets.py` | `results/tier2_dataset_profile.csv` |
 | Bonferroni คุม joint FAR ได้จริงหรือไม่ | **ออกแบบแล้ว ยังไม่ได้สร้าง** | `experiments/DESIGN_synthetic_fwer_validation.md` |
+| ประมาณช่วง $[L_p,R_p]$ จากสตรีมบางส่วน (การออกแบบตั้งต้น) | `exp_original_design.py` | `results/ORIGINAL_DESIGN_REPORT.md` |
+| ทำนายค่าสุดโต่งของ chunk ถัดไป | `exp_chunk_extreme_prediction.py` | `results/chunk_extreme_prediction.csv` |
+| $\theta$ มีค่าวิกฤตที่ 4 หรือไม่ | `exp_theta_critical.py` | `results/theta_critical_sweep.csv` |
 
 เอกสารเชิงบรรยาย:
 
