@@ -48,6 +48,7 @@ import contextlib
 import numpy as np
 import pandas as pd
 from scipy import stats
+from scipy.stats import binom
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from online_bootstrap.spc_rbult import RBULTControlChart
@@ -72,6 +73,29 @@ DISTS = {
 }
 
 _buf = io.StringIO()
+
+
+# Chunk alarm threshold used when converting an estimated interval into an ARL0. C = 5 is
+# the scale-free rule ceil(0.05 * k) at k = 100, the same rule the Tier 2 benchmarks use.
+C_THRESH = 5
+
+
+def induced_arl0(rv, lo, hi, k=K, c=C_THRESH):
+    """The in-control ARL a chart would have if it used [lo, hi] as its limits.
+
+    Phase I of SPC *is* this estimation problem: a limited in-control sample is used to set
+    limits that then judge future data. Reporting endpoint error alone hides what a
+    practitioner actually cares about, because the map from one to the other is explosive
+    rather than linear -- on a standard normal at level 0.99, limits 5% too wide turn an
+    ARL0 of 291 into 9,220, and 10% too wide into 492,259.
+
+    p is the chance a single point falls outside the estimated limits under the TRUE F, and
+    a chunk alarms when at least c of its k points do.
+    """
+    p = float(rv.cdf(lo) + (1.0 - rv.cdf(hi)))
+    p = min(max(p, 0.0), 1.0)
+    p_alarm = float(1.0 - binom.cdf(c - 1, k, p))
+    return (1.0 / p_alarm) if p_alarm > 0 else np.inf
 
 
 def bounds_empirical(sub, level):
@@ -139,6 +163,9 @@ if __name__ == '__main__':
                         'err_R': (b[1] - tgt_pop[1]) / w_pop,
                         # what the reported interval actually covers of the FULL population
                         'realised_coverage': float(np.mean((pop >= b[0]) & (pop <= b[1]))),
+                        # the SPC reading of the same estimate
+                        'arl0': induced_arl0(rv, b[0], b[1]),
+                        'arl0_nominal': induced_arl0(rv, tgt_pop[0], tgt_pop[1]),
                     })
         print(f'  done {name}', flush=True)
 
@@ -161,3 +188,26 @@ if __name__ == '__main__':
     c = out.pivot_table(index=['fraction', 'level', 'dist'], columns='method', values='abs_err')
     win = c['rbult'] < c[['empirical_pct', 'trad_bootstrap']].min(axis=1)
     print(win.groupby(level=[0, 1]).sum().to_string())
+
+    # ---- the same estimates, read as control limits -------------------------------------
+    print('\n' + '=' * 95)
+    print('SPC reading: the ARL0 each estimated interval would produce '
+          f'(k={K}, C={C_THRESH})')
+    nom = out.groupby('level').arl0_nominal.first()
+    print('\nARL0 if the limits were exact:')
+    for lv, v in nom.items():
+        note = '' if v < 1e4 else '   <- C is far too small for this level; the chart never alarms'
+        print(f'  level {lv}: {v:,.1f}{note}')
+
+    fin = out[np.isfinite(out.arl0)]
+    for lv in sorted(out.level.unique()):
+        sub = fin[fin.level == lv]
+        if sub.empty or nom[lv] > 1e4:
+            continue
+        g = sub.groupby(['fraction', 'method']).arl0.agg(
+            median='median', p10=lambda v: v.quantile(0.10), p90=lambda v: v.quantile(0.90))
+        g['p90/p10'] = g.p90 / g.p10
+        print(f'\n--- level {lv}, nominal ARL0 = {nom[lv]:,.1f} ---')
+        print(g.reindex(order, level=1).round(1).to_string())
+        print('  p90/p10 is the spread across Phase I samples: how much the chart a '
+              'practitioner ends up with varies by luck of the draw.')
