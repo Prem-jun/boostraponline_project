@@ -32,6 +32,7 @@ commit message และเข้าถึงจากเอกสารไห�
 | ทำนายค่าสุดโต่งของ chunk ถัดไป | `exp_chunk_extreme_prediction.py` | `results/chunk_extreme_prediction.csv` |
 | $\theta$ มีค่าวิกฤตที่ 4 หรือไม่ | `exp_theta_critical.py` | `results/theta_critical_sweep.csv` |
 | ประเมิน RBULT เป็น control chart 1D ตามระเบียบวิธี SPC | **ออกแบบแล้ว ยังไม่ได้สร้าง** | `experiments/DESIGN_1d_spc_benchmark.md` |
+| ลักษณะของชุดข้อมูล AI4I 2020 โดยละเอียด | — | `results/DATASET_AI4I2020.md` |
 
 เอกสารเชิงบรรยาย:
 
@@ -113,8 +114,15 @@ Tennessee Eastman Process มีโหมดเดินเครื่องม
 **Industrial Pump ไม่มีเลยแม้แต่อันเดียว** — chunk FAR และ $\text{ARL}_0$ ของมันจึง**ไม่นิยาม ไม่ใช่ศูนย์**
 ตอนนี้โค้ดคืน `NaN` และ benchmark พิมพ์คำเตือน
 
-อีกประเด็น: **มีแค่ MetroPT-3 กับ Water Pump ที่เป็น time series แท้** — AI4I 2020 กับ Industrial Pump มี lag-1
-autocorrelation 0.008 และ 0.001 ส่วน TEP คือการรันจำลองอิสระ 2,900 รอบนำมาต่อกัน
+อีกประเด็น: **มีแค่ MetroPT-3 กับ Water Pump ที่เป็น time series แท้** — Industrial Pump มี lag-1
+autocorrelation 0.001 ส่วน TEP คือการรันจำลองอิสระ 2,900 รอบนำมาต่อกัน
+
+สำหรับ **AI4I 2020** ข้อสรุปเดียวกันแต่เหตุผลต่างกัน และเอกสารฉบับก่อนสรุปไว้กำกวม — ค่า lag-1
+autocorrelation **median คือ 0.931 ไม่ใช่ 0.008** (0.008 เป็นค่าของ `Rotational speed` ตัวเดียว)
+สามในห้ามิติมี AC สูงกว่า 0.93 แต่เป็น **artifact ของวิธีสร้างข้อมูล** — อุณหภูมิสองตัวสร้างด้วย random walk
+และ `Tool wear` เป็นตัวนับสะสมที่รีเซ็ต 119 ครั้ง ส่วนหลักฐานที่ชี้ขาดว่าไม่ใช่ time series คือเชิงโครงสร้าง:
+`UDI` เป็น index ของผลิตภัณฑ์ที่เพิ่มทีละ 1 ไม่มีคอลัมน์เวลา และความเสียหาย 339 sample กระจายเป็น
+**310 episode แยกกัน** รายละเอียดครบใน `results/DATASET_AI4I2020.md`
 
 ---
 
