@@ -11,6 +11,51 @@
 
 ---
 
+## 0. ผลปัจจุบัน
+
+จาก `results/spc_ai4i_benchmark_comparison.md` — รันหลังแก้ §1.1, §1.2, §2 และ §6 แล้ว
+**seed ตรึงที่ 99 จึงทำซ้ำได้** (ยืนยันด้วยการรัน 2 ครั้งติดกัน ทุกคอลัมน์ที่ไม่ใช่เวลาเท่ากันหมด)
+
+chunk size 100, เกณฑ์แจ้งเตือน $C = 5$, in-control 6 จาก 100 chunk
+
+| เมตริก | Shewhart | EWMA | Full-Hist Percentile | Bootstrap (B=200) | **RBULT-SPC** |
+|---|---:|---:|---:|---:|---:|
+| Overall Coverage Rate (%) | 69.69 | 58.37 | 98.82 | 98.03 | **99.82** |
+| Sample-level FAR (%) | 30.31 | 41.63 | 1.18 | 1.97 | **0.18** |
+| Chunk-level FAR (%) | 100.00 | 100.00 | 0.00 | 0.00 | **0.00** |
+| ARL₀ | 0.00 | 0.00 | 6.00 | 6.00 | **6.00** |
+| ARL₁ | 1.02 | 1.00 | 2.59 | 1.68 | **11.40** |
+| **State values retained** | 10 | 15 | 50,000 | 2,050,000 | **433** |
+| **State KB (count × 8 B)** | 0.08 | 0.12 | 390.62 | 16,015.62 | **3.38** |
+| ~~Peak Memory (KB)~~ | 0.23 | 0.45 | 413.78 | 16,038.78 | 0.52 |
+| Avg Latency (ms/chunk) | 0.0143 | 0.2732 | 2.8486 | 88.9690 | 97.9556 |
+
+### อ่านแต่ละแถวได้แค่ไหน
+
+| แถว | อ่านได้แค่ไหน |
+|---|---|
+| **Coverage / Sample FAR** | ⚠️ **เทียบข้าม method ไม่ได้** — EWMA ให้คะแนนสถิติ EWMA ของตัวเอง ไม่ใช่ค่าดิบ และทุกตัวเป็น in-sample เทียบขอบสุดท้าย (§3) |
+| **Chunk FAR / ARL₀** | ⚠️ วัดจาก **in-control เพียง 6 chunk** — Clopper-Pearson บน 0/6 กว้าง 0–46% ไม่มีน้ำหนักทางสถิติ |
+| **ARL₁** | ⚠️ **ยังไม่ได้จับคู่ $\text{ARL}_0$** — Shewhart/EWMA มี chunk FAR 100% จึง "ตรวจเร็ว" โดยอัตโนมัติ การเทียบตรง ๆ ไม่มีความหมาย (§4) |
+| **State values / State KB** | ✅ **เชื่อได้** — วัดด้วยฟังก์ชันเดียวกันทุก method หน่วยเป็นสมบัติของอัลกอริทึม (§1.2) |
+| ~~Peak Memory~~ | ❌ **DEPRECATED** — `sys.getsizeof` วัดคนละอย่างในแต่ละ method (§1) เก็บไว้เพื่อให้ไฟล์ผลเก่าทวนย้อนได้ |
+| **Latency** | ⚠️ เป็นค่าเฉลี่ย ซึ่งเบ้ขวาแรง — ดู `results/latency_profile.csv` และ**ห้ามใช้อ้าง edge device** เพราะวัดบน Python/MacBook |
+
+### สิ่งที่ตารางนี้บอกจริง ๆ
+
+**1. แกน state คือข้อได้เปรียบที่วัดได้สะอาดที่สุด** — RBULT เก็บ 433 ค่า เทียบกับ percentile 50,000 ค่า (**115×**) และ bootstrap 2,050,000 ค่า (**4,734×**) และอัตราส่วนนี้โตตาม $N$ ขณะที่ 433 ไม่โต
+
+**2. RBULT ไม่ได้ชนะด้าน false alarm** — chunk FAR เท่ากับ percentile และ bootstrap ที่ 0.00% ทั้งสามตัว ส่วน sample FAR ที่ 0.18% ต่ำกว่าเป้า $\alpha_{\text{dim}} = 0.01$ ถึง 5.7 เท่า คือ**ช่วงกว้างเกิน** ไม่ใช่ calibrate ได้ดี
+
+**3. RBULT ตรวจจับช้าที่สุดในกลุ่มที่เตือนจริง** — ARL₁ 11.40 เทียบกับ percentile 2.59 และ bootstrap 1.68 (ยังไม่จับคู่ $\text{ARL}_0$ จึงยังสรุปไม่ได้ แต่ทิศทางสอดคล้องกับผลของ arm B ที่อื่น)
+
+**4. latency ของ RBULT แพงที่สุด** — 97.96 ms/chunk เทียบกับ percentile 2.85 ms ทั้งที่เก็บข้อมูลน้อยกว่า 115 เท่า **คอขวดคือ distribution fitting ไม่ใช่ปริมาณข้อมูล**
+
+> ผลการแยก detection รายโหมดความเสียหาย (TWF/HDF/PWF/OSF/RNF) อยู่ใน
+> `results/ai4i_failure_modes_persample.csv` — ที่สำคัญคือ **HDF ได้ 0.00× ทุก method** ซึ่งเป็นข้อจำกัดเชิงสถาปัตยกรรมของการเฝ้าทีละมิติ ไม่ใช่การจูน
+
+---
+
 ## 1. 🔴 การวัด memory ใช้คนละวิธีกับแต่ละ method
 
 ### สิ่งที่พบ
@@ -130,7 +175,7 @@ getsizeof(object ที่ถือ list 100,000 ตัว) =      48 bytes
 | **A** | `state_cardinality()` — จำนวนค่าตัวเลขที่เก็บ | ขนาดของ**อัลกอริทึม** ไม่ขึ้นกับภาษา | data streams / sketching — P-square รายงาน "5 markers", Count-Min "d×w counters", HyperLogLog "m registers" |
 | **B** | `state_bytes_kb()` = แกน A × `sizeof(dtype)` | **ฮาร์ดแวร์จะถือกี่ KB** ปราศจาก overhead ของ Python | embedded / TinyML รายงาน SRAM เป็น KB |
 
-> **ทั้งสองแกนไม่บอกอะไรเกี่ยวกับ latency เลย** space กับ time เป็นคนละแกน และบน AI4I มันชี้กันคนละทาง — RBULT เก็บน้อยกว่า percentile 116 เท่า แต่ช้ากว่า 90 เท่า เพราะคอขวดคือ distribution fitting ไม่ใช่ปริมาณข้อมูล **ห้ามอ้าง cardinality เพื่อสนับสนุนข้ออ้างเรื่อง real-time หรือ edge latency**
+> **ทั้งสองแกนไม่บอกอะไรเกี่ยวกับ latency เลย** space กับ time เป็นคนละแกน และบน AI4I มันชี้กันคนละทาง — RBULT เก็บน้อยกว่า percentile 115 เท่า แต่ช้ากว่า 90 เท่า เพราะคอขวดคือ distribution fitting ไม่ใช่ปริมาณข้อมูล **ห้ามอ้าง cardinality เพื่อสนับสนุนข้ออ้างเรื่อง real-time หรือ edge latency**
 
 ### กฎการนับ (ประกาศไว้ใน docstring เพราะแต่ละข้อเป็นการตัดสินใจ)
 
@@ -150,7 +195,7 @@ getsizeof(object ที่ถือ list 100,000 ตัว) =      48 bytes
 | Full-Hist Percentile | **50,000** | 390.62 | 413.78 | $ND$ |
 | Bootstrap (B=200) | **2,050,000** | 16,015.62 | 16,038.78 | $ND + BN$ |
 
-**Percentile ÷ RBULT = 116×** และอัตราส่วนนี้โตขึ้นเรื่อย ๆ ตาม $N$ ซึ่งคือสาระของข้ออ้าง
+**Percentile ÷ RBULT = 115×** และอัตราส่วนนี้โตขึ้นเรื่อย ๆ ตาม $N$ ซึ่งคือสาระของข้ออ้าง
 
 ตัวเลขทั้งสามคอลัมน์อยู่ใน `spc_ai4i_benchmark_results.csv` แล้ว (`state_values`, `state_kb_c`, `peak_memory_kb` ตัวหลังทำเครื่องหมาย DEPRECATED ไว้)
 
