@@ -3,7 +3,7 @@ Fast Single-Pass TEP Threshold Sensitivity Study
 =================================================
 
 Evaluates the chunk alarm threshold on TEP Mode 1 in a single streaming pass across four
-control charts: Shewhart, EWMA, Sliding-Window Bootstrap (W=2000) and RBULT-SPC.
+control charts: Shewhart, EWMA, Sliding-Window Percentile (W=2000) and RBULT-SPC.
 
 Per-feature violation counts are recorded once per chunk, so any threshold can be scored
 post hoc without re-streaming. A chunk alarms when ANY single feature reaches the
@@ -123,8 +123,8 @@ def run_single_pass_sensitivity(pickle_path: str = 'TEPDataset_M1_M5/TEPDataset_
     ewma_time = time.perf_counter() - t_start
     ewma_cov = (ewma_covered / (len(df) * len(features))) * 100.0
 
-    # 4. Baseline 3: Sliding-Window Bootstrap
-    print("[4/4] Streaming Sliding-Window Bootstrap (W=2000)...")
+    # 4. Baseline 3: Sliding-Window Percentile
+    print("[4/4] Streaming Sliding-Window Percentile (W=2000)...")
     t_start = time.perf_counter()
     history_buffer = {feat: deque(maxlen=window_size) for feat in features}
     conv_chunk_ooc_counts = []
@@ -149,7 +149,7 @@ def run_single_pass_sensitivity(pickle_path: str = 'TEPDataset_M1_M5/TEPDataset_
     methods_data = [
         ('Baseline Shewhart Chart', shewhart_chunk_ooc_counts, shewhart_cov, 1.15, (shewhart_time/num_chunks)*1000),
         ('Baseline EWMA Chart', ewma_chunk_ooc_counts, ewma_cov, 2.30, (ewma_time/num_chunks)*1000),
-        (f'Baseline Sliding-Window Bootstrap (W={window_size})', conv_chunk_ooc_counts, conv_cov, 582.87, (conv_time/num_chunks)*1000),
+        (f'Baseline Sliding-Window Percentile (W={window_size})', conv_chunk_ooc_counts, conv_cov, 582.87, (conv_time/num_chunks)*1000),
         ('Proposed RBULT-SPC', rbult_chunk_ooc_counts, rbult_base_metrics['overall_coverage_pct'], 3.23, (rbult_time/num_chunks)*1000)
     ]
 

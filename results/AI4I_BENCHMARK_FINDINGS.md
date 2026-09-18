@@ -3,7 +3,9 @@
 **สคริปต์ที่ตรวจ:** `experiments/exp_spc_benchmark.py` (381 บรรทัด)
 **ชุดข้อมูล:** `ai4i2020_Predictive Maintenance Dataset.csv` — $D = 5$, $N = 10{,}000$, $k = 100$, 100 chunk
 **วันที่ตรวจ:** 18 กันยายน 2026
-**วิธีตรวจ:** อ่านโค้ดทีละขั้น แล้ววัดซ้ำด้วยสคริปต์แยกเพื่อยืนยัน — **ไม่ได้รัน benchmark ใหม่** ตัวเลขที่รายงานไว้เดิมจึงยังเป็นของ commit `1b5fa3e`
+**วิธีตรวจ:** อ่านโค้ดทีละขั้น แล้ววัดซ้ำด้วยสคริปต์แยกเพื่อยืนยัน
+
+**สถานะการแก้:** §2 **แก้แล้ว** (18 ก.ย. 2026) — เปลี่ยนชื่อ baseline ทั้ง 6 สคริปต์ และเพิ่ม bootstrap จริงเป็น baseline ที่ 5 ใน `exp_spc_benchmark.py` แล้วรัน AI4I ใหม่ ตัวเลขใน `results/spc_ai4i_benchmark_comparison.md` จึงเป็นของการรันนี้ ส่วนข้ออื่น (§1, §3–§6) **ยังไม่ได้แก้**
 
 > **ขอบเขตของเอกสารนี้:** ทุกตัวเลขในนี้วัดจาก **AI4I เท่านั้น** ข้อ 1–4 เป็นข้อบกพร่องของ*วิธีวัด*ซึ่งอยู่ในโค้ดที่ใช้ร่วมกันหลายชุดข้อมูล จึงน่าจะกระทบชุดอื่นด้วย **แต่ยังไม่ได้ตรวจ** — ดู §8
 
@@ -68,21 +70,77 @@ getsizeof(object ที่ถือ list 100,000 ตัว) =      48 bytes
 
 ---
 
-## 2. 🔴 baseline ชื่อ "Full-History Bootstrap" ไม่มี bootstrap อยู่เลย
+## 2. 🔴 baseline ชื่อ "Full-History Bootstrap" ไม่มี bootstrap อยู่เลย — **แก้แล้ว**
 
-`exp_spc_benchmark.py:269`
+### สิ่งที่พบ
 
 ```python
 lcl, ucl = np.percentile(hist_vals, [0.5, 99.5])
 ```
 
-**ไม่มีการ resample แม้แต่ครั้งเดียว** — นี่คือ empirical percentile ธรรมดา ชื่อ baseline ไม่ตรงกับสิ่งที่โค้ดทำ และชื่อนี้ปรากฏในตารางผลของ AI4I, MetroPT-3, Industrial Pump และ Water Pump
+**ไม่มีการ resample แม้แต่ครั้งเดียว** — นี่คือ empirical percentile ธรรมดา ชื่อ baseline ไม่ตรงกับสิ่งที่โค้ดทำ
 
-### จุดที่น่าสนใจ
+**ไม่ใช่แค่ AI4I — เป็นทุกสคริปต์ benchmark ของ Tier 2** ตรวจด้วยการนับการเรียกใช้:
 
-`results/ORIGINAL_DESIGN_REPORT.md` §4.1 สรุปว่า **"คู่เทียบที่ต้องเอาชนะจริงคือ percentile ธรรมดา ไม่ใช่ traditional bootstrap"** — ปรากฏว่า Tier 2 **เทียบกับ percentile อยู่แล้วมาตลอด** เพียงแต่เรียกผิดชื่อ
+| สคริปต์ | ชื่อ baseline เดิม | `np.random.choice` / `resample` | `np.percentile` |
+|---|---|---:|---:|
+| `exp_spc_benchmark.py` | Full-History Bootstrap | **0** | 1 |
+| `exp_metropt3_benchmark.py` | Full-History Bootstrap | **0** | 1 |
+| `exp_pump_benchmark.py` | Full-History Bootstrap | **0** | 1 |
+| `exp_waterpump_benchmark.py` | Full-History Bootstrap | **0** | 1 |
+| `exp_tep_benchmark.py` | **Sliding-Window** Bootstrap (W=2000) | **0** | 1 |
+| `exp_tep_sensitivity.py` | Sliding-Window Bootstrap (W=2000) | **0** | 1 |
 
-นี่เป็นข่าวดี: ข้อเสนอแนะจาก ORIGINAL_DESIGN_REPORT ถูกทำไปแล้วโดยไม่รู้ตัว **แก้ได้ด้วยการเปลี่ยนชื่อในตาราง ไม่ต้องรันใหม่**
+library **มี** bootstrap จริง (`bootstrap_online.py:255,296`, `bootstrap_v1.py:73,79` ใช้ `np.random.choice(..., replace=True)`) แต่ถูกเรียกใช้โดย **RBULT เท่านั้น** ไม่เคยถูกเรียกในฝั่ง baseline
+
+### ทำไมเรื่องนี้สำคัญ
+
+`research_plan.md:18` วางแรงจูงใจของงานไว้ว่า *"วิศวกรคุณภาพพึ่งพา **Conventional Bootstrap** ในการประมาณ LCL/UCL แบบ non-parametric"* — paper จึงวางตัวเองเป็นทางเลือกที่ประหยัดกว่า conventional bootstrap **แต่ไม่เคยเทียบกับ conventional bootstrap จริงสักครั้ง**
+
+### สิ่งที่ทำไปแล้ว (18 ก.ย. 2026)
+
+**1. เปลี่ยนชื่อทั้ง 6 สคริปต์** → `Full-History Percentile` / `Sliding-Window Percentile`
+
+**2. เพิ่ม bootstrap จริงเป็น baseline ที่ 5** ใน `exp_spc_benchmark.py` — `BOOT_B = 200` resample แบบคืนที่จากประวัติชุดเดียวกัน หา percentile ต่อ resample แล้วเฉลี่ย ใช้ `np.random.default_rng(99)` แบบ local generator จึงไม่รบกวน global state ที่ RBULT ใช้
+
+baseline 3 กับ 4 ต่างกันแค่ขั้นเดียว: ตัวหนึ่งกด `np.percentile` ครั้งเดียว อีกตัว resample 200 รอบก่อน
+
+### ผลที่ได้ — AI4I, รันใหม่ 18 ก.ย. 2026
+
+| เมตริก | Full-Hist Percentile | **Bootstrap (B=200)** | ผล |
+|---|---:|---:|---|
+| Coverage (%) | **98.82** | 98.03 | bootstrap **แย่กว่า** |
+| Sample FAR (%) | **1.18** | 1.97 | bootstrap **แย่กว่า** |
+| ARL₁ | 2.59 | **1.68** | bootstrap ดีกว่า |
+| Chunk FAR (%) | 0.00 | 0.00 | เท่ากัน |
+| **Peak memory (KB)** | **413.78** | **16,038.78** | **39× แพงกว่า** |
+| **Latency (ms/chunk)** | **0.94** | **84.62** | **90× ช้ากว่า** |
+
+**bootstrap จริงให้ coverage ต่ำกว่า percentile ธรรมดา ที่ต้นทุน 39 เท่าของหน่วยความจำ และ 90 เท่าของเวลา**
+
+ทิศทางตรงกับกลไกที่ `results/ORIGINAL_DESIGN_REPORT.md` §4.1 อธิบายไว้เป๊ะ — การเฉลี่ย percentile ข้าม resample **ดึงค่า quantile ลึก ๆ เข้าด้านใน** ขอบจึงแคบกว่าและ coverage ต่ำกว่า ส่วน ARL₁ ที่ดีขึ้นก็มาจากเหตุเดียวกัน (ขอบแคบ → เตือนไวขึ้น) ไม่ใช่จากการแยกแยะที่ดีกว่า
+
+> เพิ่มเติม: `16,038.78 KB = 413.78` (ประวัติ) `+ 200 × 10,000 × 8 bytes` (เมทริกซ์ resample ที่ต้องมีอยู่พร้อมกัน) ตัวหลังคือต้นทุนที่ percentile ไม่มีเลย
+
+### ข้อสรุป
+
+**คู่เทียบเดิมไม่ได้อ่อนเกินไป — มันแข็งกว่า bootstrap ด้วยซ้ำ** การที่ Tier 2 เทียบกับ percentile มาตลอด (โดยเรียกผิดชื่อ) จึงเป็นการเทียบที่**ยากกว่า**สำหรับ RBULT ไม่ใช่ง่ายกว่า ข้อนี้ควรเขียนลง paper ตรง ๆ พร้อมตัวเลขข้างบน แทนที่จะเลี่ยง
+
+### ความเป็นไปได้บนชุดข้อมูลที่ใหญ่กว่า
+
+ต้นทุนของ bootstrap คือ $B \times n \times D$ ต่อ chunk ประมาณจากอัตราที่วัดได้บน AI4I (~$6\times10^7$ ค่า/วินาที):
+
+| ชุดข้อมูล | $n$ สูงสุด | หน่วยความจำชั่วคราวที่ peak | เวลาโดยประมาณ | ทำได้ไหม |
+|---|---:|---:|---:|---|
+| AI4I 2020 | 10,000 | 15.6 MB | **8.5 วิ (วัดจริง)** | ✅ ทำแล้ว |
+| Industrial Pump | 20,000 | 31 MB | ~17 วิ | ✅ |
+| TEP (W=2000) | 2,000 | 3.2 MB | ~11 นาที/โหมด | ✅ |
+| Water Pump | 220,320 | 352 MB | ~27 นาที | ⚠️ ช้า |
+| **MetroPT-3** | **1,516,948** | **2.4 GB ต่อมิติ** | **~7.5 ชม.** | ❌ **ทำไม่ได้** |
+
+**การที่ conventional bootstrap รันไม่ได้เลยบน MetroPT-3 คือหลักฐานสนับสนุนแรงจูงใจของ paper โดยตรง** — ไม่ใช่แค่ "แพงกว่า" แต่ "ใช้ไม่ได้" ที่สเกลนี้ ควรรายงานเป็นผล ไม่ใช่ข้อจำกัด
+
+> ตัวเลขเวลาและหน่วยความจำของ 4 แถวล่างเป็น **การประมาณจากสูตร ยังไม่ได้วัดจริง**
 
 ---
 
@@ -203,14 +261,16 @@ def deep_size(obj):
 
 ## 10. ลำดับที่แนะนำให้แก้
 
-| # | งาน | ความพยายาม | ต้องรันใหม่ไหม |
-|---|---|---|---|
-| 1 | เปลี่ยนชื่อ baseline จาก "Full-History Bootstrap" เป็น "Full-History Percentile" (§2) | นาที | ❌ |
-| 2 | เขียนตัววัด memory แบบ deep ตัวเดียวใช้ร่วมกัน แล้ววัดใหม่ทั้ง 4 วิธี (§1) | ชั่วโมง | ✅ เฉพาะส่วน memory |
-| 3 | seed RNG ของ Tier 2 (§6) | นาที | ✅ ทั้งหมด |
-| 4 | แยกรายงาน coverage เป็น in-sample กับ prequential ให้ชัด และตัด EWMA ออกจากคอลัมน์ coverage (§3) | ชั่วโมง | ❌ มีข้อมูลอยู่แล้ว |
-| 5 | Phase I ที่กรอง in-control และตัด warm-up ออกจากการวัดผล (§5) | ครึ่งวัน | ✅ ทั้งหมด |
-| 6 | จับคู่ $\text{ARL}_0$ ก่อนเทียบ $\text{ARL}_1$ (§4) | ตาม `DESIGN_1d_spc_benchmark.md` | ✅ |
+| # | งาน | ความพยายาม | ต้องรันใหม่ไหม | สถานะ |
+|---|---|---|---|---|
+| 1 | เปลี่ยนชื่อ baseline เป็น "Percentile" ทั้ง 6 สคริปต์ (§2) | นาที | ❌ | ✅ **เสร็จ** |
+| 2 | เพิ่ม bootstrap จริงเป็น baseline ที่ 5 (§2) | ชั่วโมง | ✅ | ✅ **เสร็จเฉพาะ AI4I** |
+| 3 | ขยาย baseline ที่ 5 ไปอีก 4 สคริปต์ — MetroPT-3 รันไม่ได้ ต้องตัดสินใจว่าจะรายงานยังไง | ครึ่งวัน | ✅ | ⬜ |
+| 4 | เขียนตัววัด memory แบบ deep ตัวเดียวใช้ร่วมกัน แล้ววัดใหม่ทุกวิธี (§1) | ชั่วโมง | ✅ เฉพาะส่วน memory | ⬜ |
+| 5 | seed RNG ของ Tier 2 (§6) | นาที | ✅ ทั้งหมด | ⬜ |
+| 6 | แยกรายงาน coverage เป็น in-sample กับ prequential ให้ชัด และตัด EWMA ออกจากคอลัมน์ coverage (§3) | ชั่วโมง | ❌ มีข้อมูลอยู่แล้ว | ⬜ *(ใส่ caveat ในตารางแล้ว)* |
+| 7 | Phase I ที่กรอง in-control และตัด warm-up ออกจากการวัดผล (§5) | ครึ่งวัน | ✅ ทั้งหมด | ⬜ |
+| 8 | จับคู่ $\text{ARL}_0$ ก่อนเทียบ $\text{ARL}_1$ (§4) | ตาม `DESIGN_1d_spc_benchmark.md` | ✅ | ⬜ |
 
 ---
 

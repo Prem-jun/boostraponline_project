@@ -6,7 +6,7 @@ Evaluates RBULT-SPC (Memory-Bounded Adaptive Control Chart) against
 three benchmark SPC baselines on time-series telemetry from industrial water pumps:
   1. Baseline Shewhart X-Bar Control Chart
   2. Baseline EWMA Control Chart
-  3. Baseline Conventional Full-History Bootstrap Chart
+  3. Baseline Conventional Full-History Percentile Chart
   4. Proposed RBULT-SPC Framework
 
 Monitored Telemetry Channels (D = 10):
@@ -238,9 +238,9 @@ def run_waterpump_spc_benchmark(csv_path: str = 'sensor.csv',
     }
 
     # ================================================================== #
-    # 4. Baseline Method: Conventional Full-History Bootstrap Chart      #
+    # 4. Baseline Method: Conventional Full-History Percentile Chart      #
     # ================================================================== #
-    print("\n--- [4/4] Running Baseline 3: Conventional Full-History Bootstrap ---")
+    print("\n--- [4/4] Running Baseline 3: Conventional Full-History Percentile ---")
     start_time = time.perf_counter()
     conv_history = []
     conv_covered = 0
@@ -276,7 +276,7 @@ def run_waterpump_spc_benchmark(csv_path: str = 'sensor.csv',
     conv_coverage = (conv_covered / (len(df) * len(features))) * 100.0
 
     conv_metrics = {
-        'method': 'Baseline Full-History Bootstrap',
+        'method': 'Baseline Full-History Percentile',
         'total_chunks': num_chunks,
         'total_samples': len(df),
         'avg_latency_ms': np.mean([h['latency_ms'] for h in conv_history]),
@@ -300,7 +300,7 @@ def run_waterpump_spc_benchmark(csv_path: str = 'sensor.csv',
     print("\n=====================================================================================================================")
     print("                                WATER PUMP SENSOR SPC BENCHMARK COMPARISON MATRIX                                    ")
     print("=====================================================================================================================")
-    print(f"{'Evaluation Metric':<32} | {'Shewhart Chart':<18} | {'EWMA Chart':<18} | {'Full-Hist Bootstrap':<20} | {'Proposed RBULT-SPC':<20}")
+    print(f"{'Evaluation Metric':<32} | {'Shewhart Chart':<18} | {'EWMA Chart':<18} | {'Full-Hist Percentile':<20} | {'Proposed RBULT-SPC':<20}")
     print("-" * 118)
     print(f"{'Overall Coverage Rate (%)':<32} | {shewhart_metrics['overall_coverage_pct']:<18.2f} | {ewma_metrics['overall_coverage_pct']:<18.2f} | {conv_metrics['overall_coverage_pct']:<20.2f} | {rbult_metrics['overall_coverage_pct']:<20.2f}")
     print(f"{'Sample-level FAR (%)':<32} | {shewhart_metrics['sample_far_pct']:<18.2f} | {ewma_metrics['sample_far_pct']:<18.2f} | {conv_metrics['sample_far_pct']:<20.2f} | {rbult_metrics['sample_far_pct']:<20.2f}")
@@ -318,7 +318,7 @@ def run_waterpump_spc_benchmark(csv_path: str = 'sensor.csv',
 
     md_table = f"""# Full SPC Benchmark Results: Water Pump Sensor Dataset (sensor.csv)
 
-| Evaluation Metric | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Bootstrap | Proposed RBULT-SPC | Advantage / Key Discussion |
+| Evaluation Metric | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Percentile | Proposed RBULT-SPC | Advantage / Key Discussion |
 |---|---|---|---|---|---|
 | **Overall Coverage Rate (%)** | {shewhart_metrics['overall_coverage_pct']:.2f}% | {ewma_metrics['overall_coverage_pct']:.2f}% | {conv_metrics['overall_coverage_pct']:.2f}% | **{rbult_metrics['overall_coverage_pct']:.2f}%** | Non-Gaussian Adaptive Bounds |
 | **Sample-level FAR (%)** | {shewhart_metrics['sample_far_pct']:.2f}% | {ewma_metrics['sample_far_pct']:.2f}% | {conv_metrics['sample_far_pct']:.2f}% | **{rbult_metrics['sample_far_pct']:.2f}%** | Controlled near Bonferroni $\\alpha_{{dim}}$ |

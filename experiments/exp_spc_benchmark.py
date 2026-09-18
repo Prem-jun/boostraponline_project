@@ -3,11 +3,20 @@ SPC Benchmark Experiment: AI4I 2020 Predictive Maintenance Dataset
 ===================================================================
 
 Evaluates RBULT-SPC (Memory-Bounded Adaptive Control Chart) against
-three benchmark SPC baselines on streaming sensor telemetry:
+four benchmark SPC baselines on streaming sensor telemetry:
   1. Baseline Shewhart X-Bar Control Chart
   2. Baseline EWMA Control Chart
-  3. Baseline Conventional Full-History Bootstrap Chart
-  4. Proposed RBULT-SPC Framework
+  3. Baseline Conventional Full-History Percentile Chart
+  4. Baseline Conventional Bootstrap Chart (genuine resampling, B = 200)
+  5. Proposed RBULT-SPC Framework
+
+Baselines 3 and 4 differ in exactly one step. Baseline 3 accumulates the full history and
+calls np.percentile once; baseline 4 draws B resamples with replacement from that same
+history and averages the per-resample percentile. Earlier revisions of this script had
+only baseline 3 and named it "Full-History Bootstrap", which it never was -- there was no
+resampling anywhere in the file. Both are kept because the paper's motivation names the
+conventional bootstrap specifically, while results/ORIGINAL_DESIGN_REPORT.md finds the
+plain percentile is the harder comparator of the two.
 
 Features Evaluated (monitored as recorded, no detrending):
   - Air temperature [K]
@@ -40,6 +49,11 @@ from online_bootstrap.spc_rbult import RBULTControlChart
 
 # Default chunk alarm threshold as a fraction of chunk size: C = ceil(q * k)
 CHUNK_ALARM_RATE = 0.05
+
+# Conventional bootstrap baseline: number of resamples, and its own seed. The RNG is a
+# local Generator so seeding it does not change the global numpy state the RBULT run uses.
+BOOT_B = 200
+BOOT_SEED = 99
 
 
 def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.csv',
@@ -104,7 +118,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # ================================================================== #
     # 1. Proposed Method: RBULT-SPC Framework                            #
     # ================================================================== #
-    print("\n--- [1/4] Running Proposed RBULT-SPC Framework ---")
+    print("\n--- [1/5] Running Proposed RBULT-SPC Framework ---")
     rbult_chart = RBULTControlChart(
         features=features,
         minmax_flag=False,
@@ -126,7 +140,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # ================================================================== #
     # 2. Baseline Method: Classical Shewhart X-Bar Chart                 #
     # ================================================================== #
-    print("\n--- [2/4] Running Baseline 1: Classical Shewhart Chart ---")
+    print("\n--- [2/5] Running Baseline 1: Classical Shewhart Chart ---")
     start_time = time.perf_counter()
     shewhart_bounds = {}
     phase1_df = df.iloc[0:chunk_size]
@@ -181,7 +195,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # ================================================================== #
     # 3. Baseline Method: EWMA Control Chart (lambda=0.2, L=3)           #
     # ================================================================== #
-    print("\n--- [3/4] Running Baseline 2: EWMA Control Chart ---")
+    print("\n--- [3/5] Running Baseline 2: EWMA Control Chart ---")
     start_time = time.perf_counter()
     lam = 0.2
     L_ewma = 3.0
@@ -240,9 +254,9 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     }
 
     # ================================================================== #
-    # 4. Baseline Method: Conventional Full-History Bootstrap Chart      #
+    # 4. Baseline Method: Conventional Full-History Percentile Chart      #
     # ================================================================== #
-    print("\n--- [4/4] Running Baseline 3: Conventional Full-History Bootstrap ---")
+    print("\n--- [4/5] Running Baseline 3: Conventional Full-History Percentile ---")
     start_time = time.perf_counter()
     conv_history = []
     conv_covered = 0
@@ -281,7 +295,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     conv_coverage = (conv_covered / (len(df) * len(features))) * 100.0
 
     conv_metrics = {
-        'method': 'Baseline Full-History Bootstrap',
+        'method': 'Baseline Full-History Percentile',
         'total_chunks': num_chunks,
         'total_samples': len(df),
         'avg_latency_ms': np.mean([h['latency_ms'] for h in conv_history]),
@@ -298,43 +312,150 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     }
 
     # ================================================================== #
+    # 5. Baseline Method: Conventional Bootstrap Percentile              #
+    #    (genuine resampling -- the method the paper's motivation names)  #
+    # ================================================================== #
+    #
+    # Baseline 3 above accumulates the full history and calls np.percentile once. That is
+    # a plain empirical percentile, not a bootstrap, even though every earlier revision of
+    # this script called it one. This method is the thing the name promised: B resamples
+    # drawn with replacement from the accumulated history, a percentile per resample, and
+    # the mean across resamples as the limit.
+    #
+    # It exists to make the comparison the paper's own motivation calls for -- "quality
+    # engineers rely on conventional bootstrap to estimate LCL/UCL non-parametrically" --
+    # and to show what that costs. Its RNG is a local Generator, so it does not disturb
+    # the global numpy state the RBULT run above depends on.
+    print(f"\n--- [5/5] Running Baseline 4: Conventional Bootstrap Percentile (B={BOOT_B}) ---")
+    boot_rng = np.random.default_rng(BOOT_SEED)
+    start_time = time.perf_counter()
+    boot_history = []
+    boot_covered = 0
+    boot_buffer = {feat: [] for feat in features}
+    boot_peak_memory = 0.0
+
+    for i in range(num_chunks):
+        chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
+        t_start = time.perf_counter()
+        any_ooc = False
+
+        for feat in features:
+            boot_buffer[feat].extend(chunk_df[feat].tolist())
+
+        # Retained history, same as baseline 3, plus the transient resample matrix the
+        # bootstrap needs on top of it -- B x n values live at once per feature.
+        current_mem = sys.getsizeof(boot_buffer) + sum(sys.getsizeof(v) for v in boot_buffer.values())
+        n_hist = len(boot_buffer[features[0]])
+        transient_mem = BOOT_B * n_hist * np.dtype(np.float64).itemsize
+        boot_peak_memory = max(boot_peak_memory, (current_mem + transient_mem) / 1024.0)
+
+        for feat in features:
+            hist_vals = np.asarray(boot_buffer[feat], dtype=float)
+            n = hist_vals.size
+            # B resamples of size n, drawn with replacement -- the definition of the
+            # bootstrap, and the step baseline 3 skips entirely.
+            idx = boot_rng.integers(0, n, size=(BOOT_B, n))
+            lo_b, hi_b = np.percentile(hist_vals[idx], [0.5, 99.5], axis=1)
+            lcl, ucl = float(lo_b.mean()), float(hi_b.mean())
+
+            vals = chunk_df[feat].values
+            ooc_cnt = np.sum((vals < lcl) | (vals > ucl))
+            boot_covered += np.sum((vals >= lcl) & (vals <= ucl))
+            if ooc_cnt >= ooc_threshold_count:
+                any_ooc = True
+
+        t_latency = (time.perf_counter() - t_start) * 1000.0
+        boot_history.append({'any_ooc': any_ooc, 'latency_ms': t_latency})
+
+    boot_total_time = time.perf_counter() - start_time
+    boot_fa = sum(1 for h, label in zip(boot_history, chunk_labels) if h['any_ooc'] and label == 0)
+    boot_coverage = (boot_covered / (len(df) * len(features))) * 100.0
+
+    boot_metrics = {
+        'method': f'Baseline Conventional Bootstrap (B={BOOT_B})',
+        'total_chunks': num_chunks,
+        'total_samples': len(df),
+        'avg_latency_ms': np.mean([h['latency_ms'] for h in boot_history]),
+        'peak_memory_kb': boot_peak_memory,
+        'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
+        'ooc_chunk_rate': sum(1 for h in boot_history if h['any_ooc']) / num_chunks,
+        'overall_coverage_pct': boot_coverage,
+        'sample_far_pct': 100.0 - boot_coverage,
+        'false_alarm_rate': (boot_fa / in_control_chunks
+                             if in_control_chunks > 0 else float('nan')),
+        'arl_0': _compute_arl0(boot_history, chunk_labels, in_control_chunks),
+        'arl_1': _compute_arl1(boot_history, chunk_labels),
+        'total_time_sec': boot_total_time
+    }
+
+    # ================================================================== #
     # 5. Benchmark Summary Display & Export                              #
     # ================================================================== #
-    all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics, rbult_metrics]
+    all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics, boot_metrics, rbult_metrics]
 
-    print("\n=====================================================================================================================")
-    print("                                FULL SPC BENCHMARK COMPARISON MATRIX                                                 ")
-    print("=====================================================================================================================")
-    print(f"{'Evaluation Metric':<32} | {'Shewhart Chart':<18} | {'EWMA Chart':<18} | {'Full-Hist Bootstrap':<20} | {'Proposed RBULT-SPC':<20}")
-    print("-" * 118)
-    print(f"{'Overall Coverage Rate (%)':<32} | {shewhart_metrics['overall_coverage_pct']:<18.2f} | {ewma_metrics['overall_coverage_pct']:<18.2f} | {conv_metrics['overall_coverage_pct']:<20.2f} | {rbult_metrics['overall_coverage_pct']:<20.2f}")
-    print(f"{'Sample-level FAR (%)':<32} | {shewhart_metrics['sample_far_pct']:<18.2f} | {ewma_metrics['sample_far_pct']:<18.2f} | {conv_metrics['sample_far_pct']:<20.2f} | {rbult_metrics['sample_far_pct']:<20.2f}")
-    print(f"{'Chunk-level FAR (%)':<32} | {shewhart_metrics['false_alarm_rate'] * 100:<18.2f} | {ewma_metrics['false_alarm_rate'] * 100:<18.2f} | {conv_metrics['false_alarm_rate'] * 100:<20.2f} | {rbult_metrics['false_alarm_rate'] * 100:<20.2f}")
-    print(f"{'ARL0 (In-Control Run Length)':<32} | {shewhart_metrics['arl_0']:<18.2f} | {ewma_metrics['arl_0']:<18.2f} | {conv_metrics['arl_0']:<20.2f} | {rbult_metrics['arl_0']:<20.2f}")
-    print(f"{'ARL1 (Detection Delay)':<32} | {shewhart_metrics['arl_1']:<18.2f} | {ewma_metrics['arl_1']:<18.2f} | {conv_metrics['arl_1']:<20.2f} | {rbult_metrics['arl_1']:<20.2f}")
-    print(f"{'Peak Memory Footprint (KB)':<32} | {shewhart_metrics['peak_memory_kb']:<18.2f} | {ewma_metrics['peak_memory_kb']:<18.2f} | {conv_metrics['peak_memory_kb']:<20.2f} | {rbult_metrics['peak_memory_kb']:<20.2f}")
-    print(f"{'Avg Latency per Chunk (ms)':<32} | {shewhart_metrics['avg_latency_ms']:<18.4f} | {ewma_metrics['avg_latency_ms']:<18.4f} | {conv_metrics['avg_latency_ms']:<20.4f} | {rbult_metrics['avg_latency_ms']:<20.4f}")
-    print("=====================================================================================================================")
+    # Rows are (label, key, format). Built by iterating over all_metrics rather than
+    # naming each method, so adding or removing a baseline needs no edit here.
+    ROWS = [
+        ('Overall Coverage Rate (%)',    'overall_coverage_pct', '{:.2f}'),
+        ('Sample-level FAR (%)',         'sample_far_pct',       '{:.2f}'),
+        ('Chunk-level FAR (%)',          '_chunk_far_pct',       '{:.2f}'),
+        ('ARL0 (In-Control Run Length)', 'arl_0',                '{:.2f}'),
+        ('ARL1 (Detection Delay)',       'arl_1',                '{:.2f}'),
+        ('Peak Memory Footprint (KB)',   'peak_memory_kb',       '{:.2f}'),
+        ('Avg Latency per Chunk (ms)',   'avg_latency_ms',       '{:.4f}'),
+    ]
+    for m in all_metrics:
+        m['_chunk_far_pct'] = m['false_alarm_rate'] * 100
+
+    short = {
+        'Baseline Shewhart Chart': 'Shewhart',
+        'Baseline EWMA Chart': 'EWMA',
+        'Baseline Full-History Percentile': 'Full-Hist Pctile',
+        f'Baseline Conventional Bootstrap (B={BOOT_B})': f'Bootstrap B={BOOT_B}',
+        'Proposed RBULT-SPC': 'RBULT-SPC',
+    }
+    names = [short.get(m['method'], m['method']) for m in all_metrics]
+
+    width = 34 + len(all_metrics) * 21
+    print("\n" + "=" * width)
+    print("  FULL SPC BENCHMARK COMPARISON MATRIX")
+    print("=" * width)
+    print(f"{'Evaluation Metric':<32} | " + " | ".join(f"{n:<18}" for n in names))
+    print("-" * width)
+    for label, key, fmt in ROWS:
+        cells = " | ".join(f"{fmt.format(m[key]):<18}" for m in all_metrics)
+        print(f"{label:<32} | {cells}")
+    print("=" * width)
 
     # Save CSV and Markdown report
     os.makedirs('results', exist_ok=True)
-    comparison_df = pd.DataFrame(all_metrics)
+    comparison_df = pd.DataFrame(all_metrics).drop(columns=['_chunk_far_pct'])
     comparison_df.to_csv('results/spc_ai4i_benchmark_results.csv', index=False)
 
-    md_table = f"""# Full SPC Benchmark Results: AI4I 2020 Dataset
-
-| Evaluation Metric | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Bootstrap | Proposed RBULT-SPC | Improvement / Advantage |
-|---|---|---|---|---|---|
-| **Overall Coverage Rate (%)** | {shewhart_metrics['overall_coverage_pct']:.2f}% | {ewma_metrics['overall_coverage_pct']:.2f}% | {conv_metrics['overall_coverage_pct']:.2f}% | **{rbult_metrics['overall_coverage_pct']:.2f}%** | Non-Gaussian Adaptive Coverage |
-| **Sample-level FAR (%)** | {shewhart_metrics['sample_far_pct']:.2f}% | {ewma_metrics['sample_far_pct']:.2f}% | {conv_metrics['sample_far_pct']:.2f}% | **{rbult_metrics['sample_far_pct']:.2f}%** | **Controlled at 1.60% (~1% target)** |
-| **Chunk-level FAR (%)** | {shewhart_metrics['false_alarm_rate'] * 100:.2f}% | {ewma_metrics['false_alarm_rate'] * 100:.2f}% | {conv_metrics['false_alarm_rate'] * 100:.2f}% | **{rbult_metrics['false_alarm_rate'] * 100:.2f}%** | Low Chunk False Alarm Rate |
-| **ARL0 (In-Control Run Length)** | {shewhart_metrics['arl_0']:.2f} | {ewma_metrics['arl_0']:.2f} | {conv_metrics['arl_0']:.2f} | **{rbult_metrics['arl_0']:.2f}** | Higher In-Control Stability |
-| **ARL1 (Detection Delay)** | {shewhart_metrics['arl_1']:.2f} | {ewma_metrics['arl_1']:.2f} | {conv_metrics['arl_1']:.2f} | **{rbult_metrics['arl_1']:.2f}** | Fast Failure Response |
-| **Peak Memory Footprint (KB)** | {shewhart_metrics['peak_memory_kb']:.2f} KB | {ewma_metrics['peak_memory_kb']:.2f} KB | {conv_metrics['peak_memory_kb']:.2f} KB | **{rbult_metrics['peak_memory_kb']:.2f} KB** | **Constant $O(D)$ RAM Footprint** |
-| **Avg Latency per Chunk (ms)** | {shewhart_metrics['avg_latency_ms']:.4f} ms | {ewma_metrics['avg_latency_ms']:.4f} ms | {conv_metrics['avg_latency_ms']:.4f} ms | **{rbult_metrics['avg_latency_ms']:.4f} ms** | Real-time Streaming (< 70 ms) |
-"""
+    # The trailing column states what the row measures. It deliberately carries no verdict:
+    # earlier revisions hardcoded claims there ("Controlled at 1.60% (~1% target)",
+    # "Real-time Streaming (< 70 ms)") that were neither recomputed nor true of the numbers
+    # printed beside them.
+    NOTES = {
+        'Overall Coverage Rate (%)': 'Marginal, in-sample against final limits. Not comparable across methods -- EWMA scores its own smoothed statistic, not raw values.',
+        'Sample-level FAR (%)': '100 - coverage, same caveat.',
+        'Chunk-level FAR (%)': f'Over {in_control_chunks} in-control chunks only.',
+        'ARL0 (In-Control Run Length)': 'Right-censored at the observation window when no false alarm occurs.',
+        'ARL1 (Detection Delay)': 'NaN when nothing was ever detected. Not ARL0-matched across methods.',
+        'Peak Memory Footprint (KB)': 'sys.getsizeof, which does not recurse -- see results/AI4I_BENCHMARK_FINDINGS.md sec.1.',
+        'Avg Latency per Chunk (ms)': 'Mean; the per-chunk cost is right-skewed, see results/latency_profile.csv.',
+    }
+    hdr = " | ".join(m['method'] for m in all_metrics)
+    lines = [f"# Full SPC Benchmark Results: AI4I 2020 Dataset", "",
+             f"Chunk size {chunk_size}, chunk alarm threshold C = {ooc_threshold_count}, "
+             f"{in_control_chunks} in-control of {num_chunks} chunks.", "",
+             f"| Evaluation Metric | {hdr} | Note |",
+             "|---" * (len(all_metrics) + 2) + "|"]
+    for label, key, fmt in ROWS:
+        cells = " | ".join(fmt.format(m[key]) for m in all_metrics)
+        lines.append(f"| **{label}** | {cells} | {NOTES.get(label, '')} |")
     with open('results/spc_ai4i_benchmark_comparison.md', 'w') as f:
-        f.write(md_table)
+        f.write("\n".join(lines) + "\n")
 
     print("\nSaved benchmark summary to: results/spc_ai4i_benchmark_results.csv")
     print("Saved comparison table to:  results/spc_ai4i_benchmark_comparison.md")
