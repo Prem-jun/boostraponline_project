@@ -34,6 +34,104 @@ chunk size 100, เกณฑ์แจ้งเตือน $C = 5$, in-control 6
 | **State values retained** | 10 | 15 | 50,000 | 2,050,000 | *346* | **433** |
 | **State KB (count × 8 B)** | 0.08 | 0.12 | 390.62 | 16,015.62 | *2.70* | **3.38** |
 
+### สูตรของทั้ง 9 ตัววัด (protocol 1-step-ahead)
+
+**สัญกรณ์**
+
+| | |
+|---|---|
+| $D$ | จำนวนมิติ · $M$ จำนวน chunk · $k$ ขนาด chunk |
+| $x^{(i)}_{j,d}$ | ค่าของมิติ $d$ ตัวอย่างที่ $j$ ใน chunk $i$ |
+| $\left[L^{(i)}_d,\ R^{(i)}_d\right]$ | **ขอบเขตที่สร้างจาก chunk $1..i-1$** — คือขอบที่มีอยู่**ก่อน** chunk $i$ มาถึง |
+| $y_i \in \{0,1\}$ | ป้ายจริงของ chunk $i$ (1 = มีความผิดปกติ) |
+| $\mathcal{E}$ | เซตของ chunk ที่ประเมินได้ = $\{i : \text{มีขอบเขตแล้ว}\}$ — **ไม่รวม chunk แรก** · บน AI4I: $\lvert\mathcal{E}\rvert = 99$ (fault 93, in-control 6) |
+| $C$ | เกณฑ์แจ้งเตือน $= \lceil 0.05k \rceil$ (ที่ $k=100$ ได้ $C=5$) |
+
+---
+
+**1. Coverage (marginal)** — สัดส่วนค่าที่อยู่ในขอบ เฉลี่ยข้ามมิติ
+
+$$\text{Cov} = \frac{100}{|\mathcal{E}|\,k\,D}\sum_{i\in\mathcal{E}}\sum_{d=1}^{D}\sum_{j=1}^{k}\mathbb{1}\!\left[L^{(i)}_d \le x^{(i)}_{j,d} \le R^{(i)}_d\right]$$
+
+**2. Joint Coverage** — สัดส่วนแถวที่อยู่ในขอบ**ครบทุกมิติพร้อมกัน**
+
+$$\text{JCov} = \frac{100}{|\mathcal{E}|\,k}\sum_{i\in\mathcal{E}}\sum_{j=1}^{k}\prod_{d=1}^{D}\mathbb{1}\!\left[L^{(i)}_d \le x^{(i)}_{j,d} \le R^{(i)}_d\right]$$
+
+> นี่คือปริมาณที่ Bonferroni อ้างว่าคุม และจะลดลงเป็น $(\text{marginal})^D$ ถ้าขอบไม่แคบลงตาม $D$
+
+**3. Width ratio** — ความกว้างที่ chart **ถืออยู่ตอนตัดสิน** เทียบกับช่วงอ้างอิงจากแถว in-control
+
+$$\bar{W}_d = \frac{1}{|\mathcal{E}|}\sum_{i\in\mathcal{E}}\left(R^{(i)}_d - L^{(i)}_d\right)$$
+
+$$W^{\text{ref}}_d = \hat{F}^{-1}_{d,\text{IC}}\!\left(1-\tfrac{\alpha_{\text{dim}}}{2}\right) - \hat{F}^{-1}_{d,\text{IC}}\!\left(\tfrac{\alpha_{\text{dim}}}{2}\right), \qquad \alpha_{\text{dim}} = \frac{\alpha_{\text{sys}}}{D}$$
+
+$$\text{WR} = \frac{1}{D}\sum_{d=1}^{D}\frac{\bar{W}_d}{W^{\text{ref}}_d}$$
+
+โดย $\hat{F}_{d,\text{IC}}$ คือ empirical CDF ของมิติ $d$ จาก **แถวที่ป้ายว่า in-control เท่านั้น** (AI4I: 9,661 แถว)
+· **normalize ต่อมิติก่อนเฉลี่ย** เพราะมิติอยู่คนละหน่วย · $\text{WR}=1$ คือกว้างพอดี
+
+---
+
+**กติกาแจ้งเตือน** (ใช้ร่วมกันในข้อ 4–7)
+
+$$V^{(i)}_d = \sum_{j=1}^{k}\mathbb{1}\!\left[x^{(i)}_{j,d} \notin \left[L^{(i)}_d, R^{(i)}_d\right]\right], \qquad A_i = \mathbb{1}\!\left[\max_{d}\ V^{(i)}_d \ \ge\ C\right]$$
+
+> เป็นกติกา **per-feature**: มิติใดมิติหนึ่งมี violation ครบ $C$ ก็เตือน (ไม่ใช่ผลรวมข้ามมิติ)
+
+**4. Detection Rate** — สัดส่วน fault chunk ที่ถูกเตือน
+
+$$\text{Det} = 100\cdot\frac{\sum_{i\in\mathcal{E}} A_i\, y_i}{\sum_{i\in\mathcal{E}} y_i}$$
+
+บน AI4I: RBULT ได้ $24/93 = 25.81\%$
+
+**5. Chunk-level FAR** — สัดส่วน in-control chunk ที่ถูกเตือน
+
+$$\text{FAR} = 100\cdot\frac{\sum_{i\in\mathcal{E}} A_i\,(1-y_i)}{\sum_{i\in\mathcal{E}} (1-y_i)}$$
+
+**6. ARL₀** — ความยาว run เฉลี่ยระหว่างการเตือนผิด นับเฉพาะ chunk ที่ $y_i = 0$ (chunk ที่มี fault ถูกข้าม)
+
+ให้ $i_1 < i_2 < \dots$ เป็นลำดับ in-control chunk ที่เตือน และ $r_t$ = จำนวน in-control chunk ที่**ไม่**เตือน ระหว่างการเตือนครั้งที่ $t-1$ กับ $t$
+
+$$\text{ARL}_0 = \frac{1}{|\mathcal{R}|}\sum_{t} r_t, \qquad \mathcal{R} \ne \emptyset$$
+
+$$\text{ARL}_0 = M_0 \quad \text{เมื่อไม่เคยเตือนผิดเลย (right-censored)}, \qquad \text{NaN} \quad \text{เมื่อ } M_0 = 0$$
+
+โดย $M_0 = \sum_{i}(1-y_i)$ · **ค่า 6.00 ในตารางคือกรณี censored ไม่ใช่การวัด**
+
+**7. ARL₁** — จำนวน fault chunk ติดกันจนกว่าจะเตือน
+
+$$\delta_i = \begin{cases}\delta_{i-1}+1 & y_i = 1\\ 0 & y_i = 0\end{cases}, \qquad \tau_t = \delta_{i}\ \text{ณ chunk ที่ } A_i=1,\ y_i=1$$
+
+$$\text{ARL}_1 = \frac{1}{|\mathcal{T}|}\sum_{t\in\mathcal{T}} \tau_t, \qquad \text{NaN เมื่อไม่เคยตรวจเจอเลย}$$
+
+> **$\text{ARL}_1$ เฉลี่ยเฉพาะ fault ที่จับได้** — fault ที่ไม่เคยถูกเตือนไม่เข้าสูตรเลย จึงต้องอ่านคู่กับ Detection เสมอ
+
+---
+
+**8. State values retained** — จำนวนค่าตัวเลขที่ต้องเก็บ ($O(\cdot)$ ของอัลกอริทึม)
+
+$$S = \sum_{o \in \mathcal{O}} \#\{\text{scalar ใน } o\}$$
+
+โดย $\mathcal{O}$ = engine ทุกมิติ + P-square ทุกชุด · **ไม่นับ** configuration constant และ evaluation bookkeeping (`self.history`, `ResBootstrap`) · `int`/`float`/`bool` นับ 1, `ndarray` นับ `.size`, `str`/`None` นับ 0
+
+สูตรปิดต่อ method:
+
+| method | $S$ | ที่ $D=5,k=100$ |
+|---|---|---:|
+| Shewhart | $2D$ | 10 |
+| EWMA | $3D$ | 15 |
+| Percentile | $N D$ | 50,000 |
+| Bootstrap | $ND + BN$ | 2,050,000 |
+| **RBULT** | $D\,(c + \lvert\text{tail}\rvert)$, $\ \lvert\text{tail}\rvert \le 2k$ | **433** |
+
+**9. State KB** — ข้อ 8 แปลงเป็น byte ที่ implementation ภาษา C จะถือ
+
+$$S_{\text{KB}} = \frac{S \times \text{sizeof(float64)}}{1024} = \frac{8S}{1024}$$
+
+> เป็นค่า**อนุมาน ไม่ใช่การวัด** — ปราศจาก overhead ของ CPython โดยตั้งใจ
+
+---
+
 ### ตารางที่ 2 — in-sample (ไว้กระทบยอดกับรายงานเดิม)
 
 ตัดสินด้วยขอบ**สุดท้าย** ย้อนหลังทั้งสตรีม เป็นการอ่านที่หลวมที่สุด และเป็น protocol ที่รายงานเดิมทุกฉบับใช้
