@@ -27,6 +27,11 @@ sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 from online_bootstrap.spc_rbult import RBULTControlChart
 
+# Seed for the tail bootstrap's resampling. Without it the same code on the same data
+# moves between runs -- AI4I's ARL1 has been recorded at 11.40, 14.25 and 19.00.
+# See results/AI4I_BENCHMARK_FINDINGS.md sec.6.
+RBULT_SEED = 99
+
 _buf = io.StringIO()
 
 
@@ -70,7 +75,7 @@ def run_mode(mode):
         flat = arr.reshape(-1, len(cols))
         df = pd.DataFrame(flat, columns=feats)
         with contextlib.redirect_stdout(_buf):
-            chart = RBULTControlChart(features=feats)
+            chart = RBULTControlChart(features=feats, seed=RBULT_SEED)
             counts = []
             for i in range(R):
                 s = chart.update_chunk(df.iloc[i * k:(i + 1) * k])

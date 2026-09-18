@@ -73,7 +73,8 @@ class RBULTControlChart:
                  quantile_min_per_chunk: int = 64,
                  allow_contraction: bool = False,
                  contract_every_chunk: bool = False,
-                 keep_epoch_history: bool = False):
+                 keep_epoch_history: bool = False,
+                 seed: Optional[int] = None):
         """Initialize the RBULT Control Chart engine.
 
         Args:
@@ -111,7 +112,25 @@ class RBULTControlChart:
                 each, which is all any read site uses, so the engine's state stays O(1)
                 per dimension. Results are numerically identical either way; the flag
                 exists for plotting and diagnostics that want the full trace.
+            seed: Seed for the tail bootstrap's resampling. None (default) leaves the
+                RNG alone, which is how Tier 2 ran until this was added -- results then
+                move on every re-run: AI4I's ARL1 has been recorded at 11.40, 14.25 and
+                19.00 across runs of identical code and data, and its coverage at 99.76%
+                and 99.84%.
+
+                NOTE, this seeds the PROCESS-GLOBAL legacy numpy RNG via
+                np.random.seed(). Every draw on the bootstrap path goes through the
+                global np.random.choice API (bootstrap_online.py, bootstrap_v1.py), so
+                there is no per-instance stream to seed instead without rewriting those
+                call sites. Two consequences: constructing a seeded chart perturbs any
+                other consumer of the global RNG in the same process, and determinism
+                holds only if nothing else draws from it while the chart is streaming.
+                Code that needs an independent stream should use its own
+                np.random.default_rng(), which this does not touch.
         """
+        if seed is not None:
+            np.random.seed(seed)
+        self.seed = seed
         self.features = features
         self.minmax_flag = minmax_flag
         self.outlier_filter = outlier_filter

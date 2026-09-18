@@ -28,6 +28,11 @@ import pandas as pd
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from online_bootstrap.spc_rbult import RBULTControlChart
 
+# Seed for the tail bootstrap's resampling. Without it the same code on the same data
+# moves between runs -- AI4I's ARL1 has been recorded at 11.40, 14.25 and 19.00.
+# See results/AI4I_BENCHMARK_FINDINGS.md sec.6.
+RBULT_SEED = 99
+
 # Default chunk alarm threshold as a fraction of chunk size: C = ceil(q * k)
 CHUNK_ALARM_RATE = 0.05
 
@@ -110,7 +115,8 @@ def run_waterpump_spc_benchmark(csv_path: str = 'sensor.csv',
         minmax_flag=False,
         outlier_filter=outlier_filter,
         alpha_sys=0.05,
-        fwer_correction='bonferroni'
+        fwer_correction='bonferroni',
+        seed=RBULT_SEED
     )
 
     start_time = time.perf_counter()

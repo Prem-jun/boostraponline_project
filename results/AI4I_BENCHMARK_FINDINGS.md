@@ -5,7 +5,7 @@
 **วันที่ตรวจ:** 18 กันยายน 2026
 **วิธีตรวจ:** อ่านโค้ดทีละขั้น แล้ววัดซ้ำด้วยสคริปต์แยกเพื่อยืนยัน
 
-**สถานะการแก้:** §1.1, §1.2 และ §2 **แก้แล้ว** (18 ก.ย. 2026) — เปลี่ยนชื่อ baseline ทั้ง 6 สคริปต์ และเพิ่ม bootstrap จริงเป็น baseline ที่ 5 ใน `exp_spc_benchmark.py` แล้วรัน AI4I ใหม่ ตัวเลขใน `results/spc_ai4i_benchmark_comparison.md` จึงเป็นของการรันนี้ ส่วนข้อ §3–§6 **ยังไม่ได้แก้**
+**สถานะการแก้:** §1.1, §1.2, §2 และ §6 **แก้แล้ว** (18 ก.ย. 2026) — เปลี่ยนชื่อ baseline ทั้ง 6 สคริปต์ และเพิ่ม bootstrap จริงเป็น baseline ที่ 5 ใน `exp_spc_benchmark.py` แล้วรัน AI4I ใหม่ ตัวเลขใน `results/spc_ai4i_benchmark_comparison.md` จึงเป็นของการรันนี้ ส่วนข้อ §3, §4, §5 **ยังไม่ได้แก้**
 
 > **ขอบเขตของเอกสารนี้:** ทุกตัวเลขในนี้วัดจาก **AI4I เท่านั้น** ข้อ 1–4 เป็นข้อบกพร่องของ*วิธีวัด*ซึ่งอยู่ในโค้ดที่ใช้ร่วมกันหลายชุดข้อมูล จึงน่าจะกระทบชุดอื่นด้วย **แต่ยังไม่ได้ตรวจ** — ดู §8
 
@@ -299,7 +299,7 @@ phase1_df = df.iloc[0:chunk_size]
 
 ---
 
-## 6. 🟡 ไม่ seed RNG — ผลขยับทุกครั้งที่รัน
+## 6. 🟡 ไม่ seed RNG — ผลขยับทุกครั้งที่รัน — **แก้แล้ว**
 
 `exp_spc_benchmark.py` ไม่ได้ seed การ resample ของ bootstrap หลักฐานอยู่ใน commit `1b5fa3e` เอง ซึ่งแก้ไฟล์ผลจากการรันซ้ำ **โดยไม่ได้แก้โค้ดใด ๆ**
 
@@ -309,9 +309,29 @@ phase1_df = df.iloc[0:chunk_size]
 | **ARL₁** | **14.25** | **19.00** | **+33%** |
 | Latency เฉลี่ย | 134.24 ms | 81.25 ms | −39% |
 
-ARL₁ ขยับ 33% จากการรันซ้ำเปล่า ๆ — มากพอจะเปลี่ยนข้อสรุปได้
+ARL₁ ขยับ 33% จากการรันซ้ำเปล่า ๆ — มากพอจะเปลี่ยนข้อสรุปได้ และตลอดการตรวจสอบครั้งนี้ ARL₁ ของ AI4I ถูกบันทึกได้ **3 ค่า: 11.40 / 14.25 / 19.00** บนโค้ดและข้อมูลชุดเดียวกัน
 
-> `experiments/exp_ai4i_failure_modes.py` seed ไว้แล้ว (`seed=99`) ปัญหานี้อยู่ที่ benchmark หลักเท่านั้น
+### การแก้ (18 ก.ย. 2026)
+
+เพิ่มพารามิเตอร์ `seed` บน `RBULTControlChart` และตั้ง `RBULT_SEED = 99` ใน **8 สคริปต์** ที่ยังไม่มี:
+
+`exp_spc_benchmark` · `exp_metropt3_benchmark` · `exp_pump_benchmark` · `exp_waterpump_benchmark` · `exp_tep_benchmark` · `exp_tep_sensitivity` · `exp_tep_differencing_ablation` · `profile_latency`
+
+(`exp_alpha_filter_ablation`, `exp_contraction_ablation`, `exp_ai4i_failure_modes`, `exp_1d_noise_benchmark`, `exp_chunk_extreme_prediction`, `exp_range_prediction` seed อยู่แล้ว)
+
+> **ข้อจำกัดที่ต้องรู้:** ทุกจุดสุ่มบนเส้นทาง bootstrap เรียก `np.random.choice` ซึ่งเป็น **global legacy API** ของ numpy การ seed จึงเป็น `np.random.seed()` ที่กระทบทั้ง process ไม่ใช่ stream เฉพาะ instance — ถ้ามีโค้ดอื่นดึงเลขสุ่มจาก global ระหว่างที่ chart กำลังสตรีม determinism จะหลุด การ refactor ไปใช้ `Generator` ต้องแก้ call site 6 จุดใน legacy code ซึ่งเสี่ยงเกินความจำเป็นตอนนี้
+>
+> baseline bootstrap ที่เพิ่มใน §2 ใช้ `np.random.default_rng(99)` แบบ local จึงไม่ถูกรบกวน
+
+**ตรวจ:** รัน `exp_spc_benchmark.py` สองครั้งติดกัน แล้วเทียบทุกคอลัมน์ที่ไม่ใช่เวลา
+
+| method | ผล |
+|---|---|
+| Shewhart / EWMA / Percentile / Bootstrap / **RBULT-SPC** | **IDENTICAL ทั้งหมด** |
+
+latency ยังต่างกันตามปกติ (87.3 → 98.0 ms) ซึ่งถูกต้อง — เป็นการวัดเวลาจริง ไม่ใช่ผลของอัลกอริทึม
+
+**ค่าที่ตรึงได้ของ AI4I ตอนนี้:** coverage 99.82%, sample FAR 0.18%, **ARL₁ = 11.40**, state 433 ค่า
 
 ---
 
@@ -377,7 +397,7 @@ def deep_size(obj):
 | 4 | แก้ `avg`/`std`/`nlearn` ให้เก็บแค่ค่าล่าสุด เป็น default (§1.1) | ชั่วโมง | ✅ | ✅ **เสร็จ** |
 | 5 | เปลี่ยนไปวัด state cardinality (แกน A) + byte ที่อนุมาน (แกน B) แทน `getsizeof` (§1.2) | ชั่วโมง | ✅ | ✅ **เสร็จเฉพาะ AI4I** |
 | 5b | ขยาย 2 แกนไป benchmark อีก 4 ตัว แล้วปรับตัวเลข 180×/130,000× ที่อ้างอยู่ | ครึ่งวัน | ✅ | ⬜ |
-| 6 | seed RNG ของ Tier 2 (§6) | นาที | ✅ ทั้งหมด | ⬜ |
+| 6 | seed RNG ของ Tier 2 (§6) | นาที | ✅ ทั้งหมด | ✅ **เสร็จ (8 สคริปต์)** |
 | 7 | แยกรายงาน coverage เป็น in-sample กับ prequential ให้ชัด และตัด EWMA ออกจากคอลัมน์ coverage (§3) | ชั่วโมง | ❌ มีข้อมูลอยู่แล้ว | ⬜ *(ใส่ caveat ในตารางแล้ว)* |
 | 8 | Phase I ที่กรอง in-control และตัด warm-up ออกจากการวัดผล (§5) | ครึ่งวัน | ✅ ทั้งหมด | ⬜ |
 | 9 | จับคู่ $\text{ARL}_0$ ก่อนเทียบ $\text{ARL}_1$ (§4) | ตาม `DESIGN_1d_spc_benchmark.md` | ✅ | ⬜ |
