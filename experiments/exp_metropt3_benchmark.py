@@ -23,6 +23,19 @@ Ground-Truth Failure Windows (Company Failure Reports):
   - Event 2: 2020-05-29 23:30:00 to 2020-05-30 06:00:00 (Air Leak - High Stress)
   - Event 3: 2020-06-05 10:00:00 to 2020-06-07 14:30:00 (Air Leak - High Stress)
   - Event 4: 2020-07-15 14:30:00 to 2020-07-15 19:00:00 (Air Leak - High Stress)
+
+Differencing: not applied, and the decision is deliberate.
+
+Checked per channel in experiments/profile_stationarity.py (results/STATIONARITY_CHECK.md,
+18 Sep 2026). Lag-1 autocorrelation is high on this dataset, but a Dickey-Fuller regression
+rejects a unit root on every channel by a wide margin, so the series are mean-reverting with
+slow dynamics rather than random walks. Total drift across the series is under 1 standard
+deviation on almost every channel, and no channel is a cumulative counter -- the shape that
+made AI4I's differenced Tool wear an artefact.
+
+Differencing a mean-reverting series would discard the level, which is the quantity a
+control chart monitors, and amplify noise in exchange for nothing.
+Oil_temperature drifts 1.59 sd across the stream; watch it when reading results.
 """
 
 import os

@@ -18,6 +18,19 @@ Monitored Telemetry Channels (D = 5):
 
 Ground-Truth Target Label:
   - Maintenance_Flag (1 = Maintenance/Failure required, 0 = In-Control normal)
+
+Differencing: not applied, and the decision is deliberate.
+
+Checked per channel in experiments/profile_stationarity.py (results/STATIONARITY_CHECK.md,
+18 Sep 2026). Lag-1 autocorrelation is high on this dataset, but a Dickey-Fuller regression
+rejects a unit root on every channel by a wide margin, so the series are mean-reverting with
+slow dynamics rather than random walks. Total drift across the series is under 1 standard
+deviation on almost every channel, and no channel is a cumulative counter -- the shape that
+made AI4I's differenced Tool wear an artefact.
+
+Differencing a mean-reverting series would discard the level, which is the quantity a
+control chart monitors, and amplify noise in exchange for nothing.
+This dataset is not a time series at all: lag-1 autocorrelation is ~0 on all five channels, and the rows interleave five pumps. Differencing would turn i.i.d. noise into noise with autocorrelation -0.5 and gain nothing.
 """
 
 import os
