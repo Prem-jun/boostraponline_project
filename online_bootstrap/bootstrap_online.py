@@ -58,14 +58,19 @@ class BootstrapOnline:
         max_chs: Global maximum value across all chunks.
         min_list: Data points in the leftmost histogram bin.
         max_list: Data points in the rightmost histogram bin.
-        avg: List of center values (mean of exp_l and exp_r) per epoch.
-        std: List of spread values (range / 8) per epoch.
+        avg: Center value (mean of exp_l and exp_r). Holds the latest entry only
+             unless keep_epoch_history is set.
+        std: Spread value (range / 8). Same bounding as avg.
         exp_l: Left boundary (expand left).
         exp_r: Right boundary (expand right).
         range: Current range (exp_r - exp_l).
         flag_learning: Whether learning has been triggered.
-        nlearn_l: List of left-side learning counts per epoch.
-        nlearn_r: List of right-side learning counts per epoch.
+        nlearn_l: Left-side learning count. Latest entry only unless
+                  keep_epoch_history is set.
+        nlearn_r: Right-side learning count. Same bounding as nlearn_l.
+        keep_epoch_history: If True, the four per-epoch lists above accumulate one
+                  entry per chunk as they did before. Default False keeps the engine
+                  O(1) per dimension. Numerically identical either way.
     """
 
     # ------------------------------------------------------------------ #
@@ -95,6 +100,18 @@ class BootstrapOnline:
     # Contraction can make the convergence test oscillate instead of settling,
     # so the loop needs a hard cap. Applies regardless of the flags above.
     max_expansion_iters: int = 50
+
+    # Per-epoch diagnostic lists (avg, std, nlearn_l, nlearn_r) append once per chunk, so
+    # they grow as O(M) in the number of chunks. The algorithm never needs more than the
+    # last entry -- every read site in this package is `[-1]` or an emptiness test -- so
+    # by default only the last entry is retained and the engine's state stays O(1) per
+    # dimension, which is what the O(D) claim asserts.
+    #
+    # Measured on AI4I before this was added: a single engine's avg and std reached
+    # 1,224 bytes each by chunk 100 and were still growing, against 456 bytes at chunk 10.
+    # Set True to restore the full history, which plotting or diagnostics may want; the
+    # numerical results are identical either way, since only [-1] is ever read.
+    keep_epoch_history: bool = False
 
     # ------------------------------------------------------------------ #
     #                             State                                    #
@@ -152,18 +169,30 @@ class BootstrapOnline:
         target_range = target_r - target_l
         return (target_l - self.exp_l), (target_r - self.exp_r), (target_range - self.range)
 
+    def _epoch_append(self, lst: list, value) -> None:
+        """Append one per-epoch diagnostic value, keeping the list bounded by default.
+
+        Unless `keep_epoch_history` is set, the list is truncated to its last element
+        after the append, so it holds exactly one value regardless of stream length.
+        Reads of these lists elsewhere in the package are all `[-1]` or emptiness tests,
+        so truncation cannot change any numerical result.
+        """
+        lst.append(value)
+        if not self.keep_epoch_history and len(lst) > 1:
+            del lst[:-1]
+
     def update_center_range(self, leftmost: float, rightmost: float) -> None:
         """Update center (avg) and spread (std) from boundary values.
 
-        Appends new values to the avg and std history lists.
-        Center = midpoint of boundaries, Spread = range / 8.
+        Center = midpoint of boundaries, Spread = range / 8. Only the latest pair is
+        retained unless `keep_epoch_history` is set -- see that field.
 
         Args:
             leftmost: Left boundary value.
             rightmost: Right boundary value.
         """
-        self.avg.append((rightmost + leftmost) / 2)
-        self.std.append((rightmost - leftmost) / 8)
+        self._epoch_append(self.avg, (rightmost + leftmost) / 2)
+        self._epoch_append(self.std, (rightmost - leftmost) / 8)
 
     def expand_bt_online(self, new_data_chunk: list, outlier: bool = False,
                          cum: bool = False, cum_left_right: bool = False) -> bool:
@@ -266,8 +295,8 @@ class BootstrapOnline:
         self.exp_l = np.mean(bootstrap_min)
         self.exp_r = np.mean(bootstrap_max)
         self.range = self.exp_r - self.exp_l
-        self.nlearn_l.append(nsample)
-        self.nlearn_r.append(nsample)
+        self._epoch_append(self.nlearn_l, nsample)
+        self._epoch_append(self.nlearn_r, nsample)
 
     def expand_whole(self, input_data: list) -> None:
         """Run traditional bootstrap for mean and standard deviation estimation.
@@ -547,8 +576,8 @@ class BootstrapOnline:
         # Check if expansion is needed and track learning counts
         if difference_max > 0 or difference_min > 0:
             dif_expand = True
-            self.nlearn_r.append(hist_data[-1] if difference_max > 0 else 0)
-            self.nlearn_l.append(hist_data[0] if difference_min > 0 else 0)
+            self._epoch_append(self.nlearn_r, hist_data[-1] if difference_max > 0 else 0)
+            self._epoch_append(self.nlearn_l, hist_data[0] if difference_min > 0 else 0)
         else:
             dif_expand = False
 

@@ -71,7 +71,8 @@ class RBULTControlChart:
                  quantile_subsample: int = 10,
                  quantile_min_per_chunk: int = 64,
                  allow_contraction: bool = False,
-                 contract_every_chunk: bool = False):
+                 contract_every_chunk: bool = False,
+                 keep_epoch_history: bool = False):
         """Initialize the RBULT Control Chart engine.
 
         Args:
@@ -103,6 +104,12 @@ class RBULTControlChart:
                 carrying one scalar of state per feature so the transform stays O(D).
                 Pass new_sequence=True to update_chunk() at boundaries where the process
                 restarts, so no difference is taken across them.
+            keep_epoch_history: If True, each engine's per-epoch diagnostic lists (avg,
+                std, nlearn_l, nlearn_r) accumulate one entry per chunk, as they did
+                before this flag existed. Default False retains only the last entry of
+                each, which is all any read site uses, so the engine's state stays O(1)
+                per dimension. Results are numerically identical either way; the flag
+                exists for plotting and diagnostics that want the full trace.
         """
         self.features = features
         self.minmax_flag = minmax_flag
@@ -229,6 +236,9 @@ class RBULTControlChart:
             # before unless a caller opts in; see BootstrapOnline for what each does.
             eng.allow_contraction = allow_contraction
             eng.contract_every_chunk = contract_every_chunk
+            # Per-epoch diagnostic lists are bounded to their last entry by default, so
+            # the engine's state does not grow with stream length; see BootstrapOnline.
+            eng.keep_epoch_history = keep_epoch_history
             self.engines[feat] = eng
 
             res = ResBootstrap()
