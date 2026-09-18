@@ -158,6 +158,30 @@ def _preq_rates(history: list, labels: list) -> dict:
     }
 
 
+def _preq_arls(history: list, labels: list) -> dict:
+    """ARL0 and ARL1 under the one-step-ahead protocol.
+
+    Reuses _compute_arl0 / _compute_arl1 on a view of the history where each chunk's
+    alarm is the decision taken BEFORE it updated the limits. Chunks with no limits yet
+    carry preq_any_ooc = None and are dropped, together with their labels, so run lengths
+    are measured only over chunks the chart could actually have judged.
+    """
+    view, lab = [], []
+    for h, l in zip(history, labels):
+        a = h.get('preq_any_ooc')
+        if a is None:
+            continue
+        view.append({'any_ooc': bool(a)})
+        lab.append(l)
+    if not view:
+        return {'preq_arl_0': float('nan'), 'preq_arl_1': float('nan')}
+    n_ic = sum(1 for l in lab if l == 0)
+    return {
+        'preq_arl_0': _compute_arl0(view, lab, n_ic),
+        'preq_arl_1': _compute_arl1(view, lab),
+    }
+
+
 def _detection_rate(history: list, labels: list) -> float:
     """Percentage of fault chunks that raised an alarm.
 
@@ -266,6 +290,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
                                         {f: tuple(_rb[f]) for f in features}, ref_widths))
     rbult_metrics['detection_pct'] = _detection_rate(rbult_chart.history, chunk_labels)
     rbult_metrics.update(_preq_rates(rbult_chart.history, chunk_labels))
+    rbult_metrics.update(_preq_arls(rbult_chart.history, chunk_labels))
     rbult_metrics['state_values'] = rbult_chart.state_cardinality()
     rbult_metrics['state_kb_c'] = rbult_chart.state_bytes_kb()
     rbult_metrics['method'] = 'Proposed RBULT-SPC'
@@ -298,6 +323,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
                                          {f: tuple(_nf[f]) for f in features}, ref_widths))
     nofilt_metrics['detection_pct'] = _detection_rate(nofilt_chart.history, chunk_labels)
     nofilt_metrics.update(_preq_rates(nofilt_chart.history, chunk_labels))
+    nofilt_metrics.update(_preq_arls(nofilt_chart.history, chunk_labels))
     nofilt_metrics['state_values'] = nofilt_chart.state_cardinality()
     nofilt_metrics['state_kb_c'] = nofilt_chart.state_bytes_kb()
     nofilt_metrics['total_time_sec'] = nofilt_total_time
@@ -345,6 +371,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         # so the in-sample and one-step-ahead decisions coincide -- except on chunk 0,
         # which fitted them and is not excluded here.
         **_preq_rates([dict(h, preq_any_ooc=h['any_ooc']) for h in shewhart_history], chunk_labels),
+        **_preq_arls([dict(h, preq_any_ooc=h['any_ooc']) for h in shewhart_history], chunk_labels),
         'state_values': state_cardinality(shewhart_bounds),
         'state_kb_c': state_bytes_kb(shewhart_bounds),
         'total_ooc_chunks': sum(1 for h in shewhart_history if h['any_ooc']),
@@ -412,6 +439,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         # so the in-sample and one-step-ahead decisions coincide -- except on chunk 0,
         # which fitted them and is not excluded here.
         **_preq_rates([dict(h, preq_any_ooc=h['any_ooc']) for h in ewma_history], chunk_labels),
+        **_preq_arls([dict(h, preq_any_ooc=h['any_ooc']) for h in ewma_history], chunk_labels),
         'state_values': state_cardinality(ewma_bounds) + state_cardinality(ewma_stats),
         'state_kb_c': state_bytes_kb(ewma_bounds) + state_bytes_kb(ewma_stats),
         'total_ooc_chunks': sum(1 for h in ewma_history if h['any_ooc']),
@@ -486,6 +514,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         **_bound_metrics(raw_series, features, conv_bounds, ref_widths),
         'detection_pct': _detection_rate(conv_history, chunk_labels),
         **_preq_rates(conv_history, chunk_labels),
+        **_preq_arls(conv_history, chunk_labels),
         'state_values': conv_state_values,
         'state_kb_c': conv_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in conv_history if h['any_ooc']),
@@ -583,6 +612,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         **_bound_metrics(raw_series, features, boot_bounds, ref_widths),
         'detection_pct': _detection_rate(boot_history, chunk_labels),
         **_preq_rates(boot_history, chunk_labels),
+        **_preq_arls(boot_history, chunk_labels),
         'state_values': boot_state_values,
         'state_kb_c': boot_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
@@ -608,10 +638,12 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         ('Width ratio vs in-control',    'width_ratio',          '{:.3f}'),
         ('Detection in-sample (%)',      'detection_pct',        '{:.2f}'),
         ('Detection 1-step-ahead (%)',   'preq_detection_pct',   '{:.2f}'),
+        ('Chunk FAR in-sample (%)',      '_chunk_far_pct',       '{:.2f}'),
         ('Chunk FAR 1-step-ahead (%)',   'preq_chunk_far_pct',   '{:.2f}'),
-        ('Chunk-level FAR (%)',          '_chunk_far_pct',       '{:.2f}'),
-        ('ARL0 (In-Control Run Length)', 'arl_0',                '{:.2f}'),
-        ('ARL1 (Detection Delay)',       'arl_1',                '{:.2f}'),
+        ('ARL0 in-sample',               'arl_0',                '{:.2f}'),
+        ('ARL0 1-step-ahead',            'preq_arl_0',           '{:.2f}'),
+        ('ARL1 in-sample',               'arl_1',                '{:.2f}'),
+        ('ARL1 1-step-ahead',            'preq_arl_1',           '{:.2f}'),
         ('State values retained',        'state_values',         '{:.0f}'),
         ('State KB (count x 8 B)',       'state_kb_c',           '{:.2f}'),
     ]
@@ -666,9 +698,12 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'Detection in-sample (%)': 'Share of fault chunks alarmed, judged AFTER the chunk updated the limits. Optimistic for a widening-only chart.',
         'Detection 1-step-ahead (%)': 'Judged against the limits in force before the chunk arrived -- what a deployed chart does. Excludes chunk 0.',
         'Chunk FAR 1-step-ahead (%)': 'Its companion. Detection is only meaningful beside the false-alarm rate from the same protocol.',
-        'Chunk-level FAR (%)': f'Over {in_control_chunks} in-control chunks only.',
-        'ARL0 (In-Control Run Length)': 'Right-censored at the observation window when no false alarm occurs.',
-        'ARL1 (Detection Delay)': 'NaN when nothing was ever detected. Not ARL0-matched across methods.',
+        'Chunk FAR in-sample (%)': f'Over {in_control_chunks} in-control chunks only.',
+        'Chunk FAR 1-step-ahead (%)': 'Same, judged against the limits in force before each chunk arrived.',
+        'ARL0 in-sample': 'Right-censored at the observation window when no false alarm occurs.',
+        'ARL0 1-step-ahead': 'Same statistic under the deployed protocol.',
+        'ARL1 in-sample': 'NaN when nothing was ever detected. Not ARL0-matched across methods.',
+        'ARL1 1-step-ahead': 'The one to read. Still not ARL0-matched, so it does not support a speed claim on its own.',
         'State values retained': 'Axis A: numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent. Says nothing about latency.',
         'State KB (count x 8 B)': 'Axis B: axis A at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured.',
     }

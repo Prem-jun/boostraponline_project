@@ -9,9 +9,11 @@ Chunk size 100, chunk alarm threshold C = 5, 6 in-control of 100 chunks.
 | **Width ratio vs in-control** | 0.926 | 0.309 | 1.052 | 1.053 | 1.340 | 1.164 | Width divided by the interval covering 1-alpha_dim of IN-CONTROL rows, per feature, then averaged. 1.0 is correct; above is over-wide. The companion to coverage, since unbounded limits cover everything. |
 | **Detection in-sample (%)** | 97.87 | 100.00 | 23.40 | 36.17 | 0.00 | 5.32 | Share of fault chunks alarmed, judged AFTER the chunk updated the limits. Optimistic for a widening-only chart. |
 | **Detection 1-step-ahead (%)** | 97.87 | 100.00 | 39.78 | 39.78 | 18.28 | 25.81 | Judged against the limits in force before the chunk arrived -- what a deployed chart does. Excludes chunk 0. |
-| **Chunk FAR 1-step-ahead (%)** | 100.00 | 100.00 | 0.00 | 0.00 | 0.00 | 0.00 | Its companion. Detection is only meaningful beside the false-alarm rate from the same protocol. |
-| **Chunk-level FAR (%)** | 100.00 | 100.00 | 0.00 | 0.00 | 0.00 | 0.00 | Over 6 in-control chunks only. |
-| **ARL0 (In-Control Run Length)** | 0.00 | 0.00 | 6.00 | 6.00 | 6.00 | 6.00 | Right-censored at the observation window when no false alarm occurs. |
-| **ARL1 (Detection Delay)** | 1.02 | 1.00 | 2.59 | 1.68 | nan | 11.40 | NaN when nothing was ever detected. Not ARL0-matched across methods. |
+| **Chunk FAR in-sample (%)** | 100.00 | 100.00 | 0.00 | 0.00 | 0.00 | 0.00 | Over 6 in-control chunks only. |
+| **Chunk FAR 1-step-ahead (%)** | 100.00 | 100.00 | 0.00 | 0.00 | 0.00 | 0.00 | Same, judged against the limits in force before each chunk arrived. |
+| **ARL0 in-sample** | 0.00 | 0.00 | 6.00 | 6.00 | 6.00 | 6.00 | Right-censored at the observation window when no false alarm occurs. |
+| **ARL0 1-step-ahead** | 0.00 | 0.00 | 6.00 | 6.00 | 6.00 | 6.00 | Same statistic under the deployed protocol. |
+| **ARL1 in-sample** | 1.02 | 1.00 | 2.59 | 1.68 | nan | 11.40 | NaN when nothing was ever detected. Not ARL0-matched across methods. |
+| **ARL1 1-step-ahead** | 1.02 | 1.00 | 1.51 | 1.51 | 3.00 | 2.33 | The one to read. Still not ARL0-matched, so it does not support a speed claim on its own. |
 | **State values retained** | 10 | 15 | 50000 | 2050000 | 346 | 433 | Axis A: numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent. Says nothing about latency. |
 | **State KB (count x 8 B)** | 0.08 | 0.12 | 390.62 | 16015.62 | 2.70 | 3.38 | Axis B: axis A at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured. |
