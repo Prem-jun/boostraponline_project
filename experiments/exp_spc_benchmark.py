@@ -242,6 +242,38 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     rbult_metrics['method'] = 'Proposed RBULT-SPC'
 
     # ================================================================== #
+    # 1b. Ablation: RBULT with the Z-score spike filter disabled          #
+    # ================================================================== #
+    #
+    # The one ablation that isolates where the interval width comes from. With the filter
+    # off the boundary expands to cover every retained point and the tail bootstrap only
+    # ever pushes it further out, so no observation can fall outside and the chart cannot
+    # alarm. Everything else is held fixed, including the seed.
+    print("\n--- [1b] Ablation: RBULT-SPC, Z-filter disabled ---")
+    nofilt_chart = RBULTControlChart(
+        features=features,
+        minmax_flag=False,
+        outlier_filter=False,
+        alpha_sys=0.05,
+        fwer_correction='bonferroni',
+        seed=RBULT_SEED
+    )
+    start_time = time.perf_counter()
+    for i in range(num_chunks):
+        nofilt_chart.update_chunk(df.iloc[i * chunk_size : (i + 1) * chunk_size],
+                                  ooc_threshold_count=ooc_threshold_count)
+    nofilt_total_time = time.perf_counter() - start_time
+    nofilt_metrics = nofilt_chart.compute_spc_metrics(true_labels=chunk_labels, sample_df=df)
+    _nf = nofilt_chart.get_control_limits()
+    nofilt_metrics.update(_bound_metrics(raw_series, features,
+                                         {f: tuple(_nf[f]) for f in features}, ref_widths))
+    nofilt_metrics['detection_pct'] = _detection_rate(nofilt_chart.history, chunk_labels)
+    nofilt_metrics['state_values'] = nofilt_chart.state_cardinality()
+    nofilt_metrics['state_kb_c'] = nofilt_chart.state_bytes_kb()
+    nofilt_metrics['total_time_sec'] = nofilt_total_time
+    nofilt_metrics['method'] = 'Ablation RBULT (no Z-filter)'
+
+    # ================================================================== #
     # 2. Baseline Method: Classical Shewhart X-Bar Chart                 #
     # ================================================================== #
     print("\n--- [2/5] Running Baseline 1: Classical Shewhart Chart ---")
@@ -495,7 +527,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # ================================================================== #
     # 5. Benchmark Summary Display & Export                              #
     # ================================================================== #
-    all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics, boot_metrics, rbult_metrics]
+    all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics, boot_metrics,
+                   nofilt_metrics, rbult_metrics]
 
     # Rows are (label, key, format). Built by iterating over all_metrics rather than
     # naming each method, so adding or removing a baseline needs no edit here.
@@ -518,6 +551,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'Baseline EWMA Chart': 'EWMA',
         'Baseline Full-History Percentile': 'Full-Hist Pctile',
         f'Baseline Conventional Bootstrap (B={BOOT_B})': f'Bootstrap B={BOOT_B}',
+        'Ablation RBULT (no Z-filter)': 'RBULT no-filter',
         'Proposed RBULT-SPC': 'RBULT-SPC',
     }
     names = [short.get(m['method'], m['method']) for m in all_metrics]
