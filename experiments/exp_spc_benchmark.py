@@ -46,6 +46,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from online_bootstrap.spc_rbult import RBULTControlChart
+from online_bootstrap.state_size import state_cardinality, state_bytes_kb
 
 # Default chunk alarm threshold as a fraction of chunk size: C = ceil(q * k)
 CHUNK_ALARM_RATE = 0.05
@@ -135,6 +136,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     rbult_total_time = time.perf_counter() - start_time
     rbult_metrics = rbult_chart.compute_spc_metrics(true_labels=chunk_labels, sample_df=df)
     rbult_metrics['total_time_sec'] = rbult_total_time
+    rbult_metrics['state_values'] = rbult_chart.state_cardinality()
+    rbult_metrics['state_kb_c'] = rbult_chart.state_bytes_kb()
     rbult_metrics['method'] = 'Proposed RBULT-SPC'
 
     # ================================================================== #
@@ -181,6 +184,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'total_samples': len(df),
         'avg_latency_ms': np.mean([h['latency_ms'] for h in shewhart_history]),
         'peak_memory_kb': sys.getsizeof(shewhart_bounds) / 1024.0,
+        'state_values': state_cardinality(shewhart_bounds),
+        'state_kb_c': state_bytes_kb(shewhart_bounds),
         'total_ooc_chunks': sum(1 for h in shewhart_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in shewhart_history if h['any_ooc']) / num_chunks,
         'overall_coverage_pct': shewhart_coverage,
@@ -242,6 +247,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'total_samples': len(df),
         'avg_latency_ms': np.mean([h['latency_ms'] for h in ewma_history]),
         'peak_memory_kb': (sys.getsizeof(ewma_bounds) + sys.getsizeof(ewma_stats)) / 1024.0,
+        'state_values': state_cardinality(ewma_bounds) + state_cardinality(ewma_stats),
+        'state_kb_c': state_bytes_kb(ewma_bounds) + state_bytes_kb(ewma_stats),
         'total_ooc_chunks': sum(1 for h in ewma_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in ewma_history if h['any_ooc']) / num_chunks,
         'overall_coverage_pct': ewma_coverage,
@@ -262,6 +269,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     conv_covered = 0
     history_buffer = {feat: [] for feat in features}
     conv_peak_memory = 0.0
+    conv_state_values = 0
 
     # Process chunks with full accumulated history
     for i in range(num_chunks):
@@ -276,6 +284,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         # Track memory explosion O(N * D)
         current_mem = sys.getsizeof(history_buffer) + sum(sys.getsizeof(v) for v in history_buffer.values())
         conv_peak_memory = max(conv_peak_memory, current_mem / 1024.0)
+        conv_state_values = max(conv_state_values, state_cardinality(history_buffer))
 
         # Full-history percentile bounds per feature
         for feat in features:
@@ -300,6 +309,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'total_samples': len(df),
         'avg_latency_ms': np.mean([h['latency_ms'] for h in conv_history]),
         'peak_memory_kb': conv_peak_memory,
+        'state_values': conv_state_values,
+        'state_kb_c': conv_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in conv_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in conv_history if h['any_ooc']) / num_chunks,
         'overall_coverage_pct': conv_coverage,
@@ -333,6 +344,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     boot_covered = 0
     boot_buffer = {feat: [] for feat in features}
     boot_peak_memory = 0.0
+    boot_state_values = 0
 
     for i in range(num_chunks):
         chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
@@ -348,6 +360,9 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         n_hist = len(boot_buffer[features[0]])
         transient_mem = BOOT_B * n_hist * np.dtype(np.float64).itemsize
         boot_peak_memory = max(boot_peak_memory, (current_mem + transient_mem) / 1024.0)
+        # Retained history plus the transient B x n resample matrix, which the
+        # percentile baseline never materialises.
+        boot_state_values = max(boot_state_values, state_cardinality(boot_buffer) + BOOT_B * n_hist)
 
         for feat in features:
             hist_vals = np.asarray(boot_buffer[feat], dtype=float)
@@ -377,6 +392,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'total_samples': len(df),
         'avg_latency_ms': np.mean([h['latency_ms'] for h in boot_history]),
         'peak_memory_kb': boot_peak_memory,
+        'state_values': boot_state_values,
+        'state_kb_c': boot_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in boot_history if h['any_ooc']) / num_chunks,
         'overall_coverage_pct': boot_coverage,
@@ -401,6 +418,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         ('Chunk-level FAR (%)',          '_chunk_far_pct',       '{:.2f}'),
         ('ARL0 (In-Control Run Length)', 'arl_0',                '{:.2f}'),
         ('ARL1 (Detection Delay)',       'arl_1',                '{:.2f}'),
+        ('State values retained',        'state_values',         '{:.0f}'),
+        ('State KB (count x 8 B)',       'state_kb_c',           '{:.2f}'),
         ('Peak Memory Footprint (KB)',   'peak_memory_kb',       '{:.2f}'),
         ('Avg Latency per Chunk (ms)',   'avg_latency_ms',       '{:.4f}'),
     ]
@@ -442,7 +461,9 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'Chunk-level FAR (%)': f'Over {in_control_chunks} in-control chunks only.',
         'ARL0 (In-Control Run Length)': 'Right-censored at the observation window when no false alarm occurs.',
         'ARL1 (Detection Delay)': 'NaN when nothing was ever detected. Not ARL0-matched across methods.',
-        'Peak Memory Footprint (KB)': 'sys.getsizeof, which does not recurse -- see results/AI4I_BENCHMARK_FINDINGS.md sec.1.',
+        'State values retained': 'Axis A: numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent. Says nothing about latency.',
+        'State KB (count x 8 B)': 'Axis B: axis A at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured.',
+        'Peak Memory Footprint (KB)': 'DEPRECATED. sys.getsizeof does not recurse and sizes a different thing per method -- see results/AI4I_BENCHMARK_FINDINGS.md sec.1.',
         'Avg Latency per Chunk (ms)': 'Mean; the per-chunk cost is right-skewed, see results/latency_profile.csv.',
     }
     hdr = " | ".join(m['method'] for m in all_metrics)

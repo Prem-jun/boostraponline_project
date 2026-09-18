@@ -19,6 +19,7 @@ from scipy.stats import binom
 from online_bootstrap.bootstrap_online import BootstrapOnline
 from online_bootstrap.res_bootstrap_v2 import ResBootstrap
 from online_bootstrap.p2_quantile import P2Quantile
+from online_bootstrap.state_size import state_cardinality, CONFIG_ATTRS
 
 
 class RBULTControlChart:
@@ -601,14 +602,65 @@ class RBULTControlChart:
     def estimate_memory_kb(self) -> float:
         """Estimate current memory usage of the control chart in KB.
 
+        DEPRECATED, kept so older result files remain reproducible. `sys.getsizeof` does
+        not recurse, so on a class instance it returns the object header and nothing the
+        instance holds -- this figure is a flat 0.52 KB at D = 5 whatever the engines
+        contain, and cannot support the O(D) claim it was used for. It also does not
+        measure the same thing as the baselines, which size their list buffers.
+
+        Use `state_cardinality()` / `state_bytes_kb()` instead; see
+        online_bootstrap/state_size.py and results/AI4I_BENCHMARK_FINDINGS.md sec.1.
+
         Returns:
-            Estimated peak RAM usage in KB (strictly O(D)).
+            Sum of object header sizes in KB.
         """
         total_bytes = sys.getsizeof(self)
         for feat in self.features:
             total_bytes += sys.getsizeof(self.engines[feat])
             total_bytes += sys.getsizeof(self.results[feat])
         return total_bytes / 1024.0
+
+    def _state_objects(self) -> list:
+        """The objects that make up the chart's algorithmic state.
+
+        Engines plus all three P-square quantile estimators per feature. Deliberately
+        excludes `self.history` and `self.results`: both append one record per chunk for
+        evaluation and plotting, so they grow as O(M) and describe the experiment rather
+        than the method.
+
+        All three estimators are counted because the chart allocates all three, but only
+        one basis is live at a time: `alpha_filter_basis='z'` (the default) feeds
+        `_z_quantile` and leaves `_x_lo`/`_x_hi` at their initial three values forever,
+        and 'raw' does the reverse. An implementation that allocated only the active
+        basis would hold 2 x 20 fewer values per dimension.
+        """
+        objs = [self.engines[feat] for feat in self.features]
+        for est in (self._z_quantile, self._x_lo, self._x_hi):
+            objs += [est[feat] for feat in self.features]
+        return objs
+
+    def state_cardinality(self, include_config: bool = False) -> int:
+        """Axis A: how many numeric values the chart retains.
+
+        Args:
+            include_config: If True, also count the per-engine configuration constants
+                (numbin, nboost, the ablation flags, ...), which never change with the
+                data and add 13 per dimension.
+
+        Returns:
+            Number of retained values. Scope is `_state_objects()` -- see there for what
+            is excluded and why.
+        """
+        skip = () if include_config else CONFIG_ATTRS
+        return sum(state_cardinality(o, skip=skip) for o in self._state_objects())
+
+    def state_bytes_kb(self, dtype=np.float64, include_config: bool = False) -> float:
+        """Axis B: the retained count as the KB a C implementation would hold.
+
+        Derived from `state_cardinality()`, so it carries none of CPython's per-object
+        overhead. This is a space figure only; it implies nothing about latency.
+        """
+        return self.state_cardinality(include_config=include_config) * np.dtype(dtype).itemsize / 1024.0
 
     def compute_prequential_metrics(self) -> dict:
         """One-step-ahead (prequential) coverage — the deployment-realistic protocol.
