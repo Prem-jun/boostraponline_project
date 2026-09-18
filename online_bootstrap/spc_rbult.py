@@ -213,6 +213,10 @@ class RBULTControlChart:
         # FINAL limits retrospectively to the whole stream.
         self._preq: Dict[str, dict] = {feat: {'covered': 0, 'total': 0} for feat in features}
         self._preq_joint: Dict[str, int] = {'covered': 0, 'total': 0}
+        # Mean width HELD AT EACH DECISION, not the final width. A widening-only chart
+        # ends far wider than it was while judging most of the stream, so the final
+        # interval overstates what the chart actually used.
+        self._preq_width: Dict[str, dict] = {feat: {'sum': 0.0, 'n': 0} for feat in features}
 
         # Calculate adjusted alpha per dimension for FWER control
         num_dim = len(features)
@@ -421,6 +425,9 @@ class RBULTControlChart:
                 continue
             evaluable = True
             lcl, ucl = eng.exp_l, eng.exp_r
+            w = self._preq_width[feat]
+            w['sum'] += float(ucl - lcl)
+            w['n'] += 1
 
             vals = df_chunk[feat].dropna().values
             if len(vals):
@@ -756,6 +763,14 @@ class RBULTControlChart:
             j = self._preq_joint['covered'] / self._preq_joint['total'] * 100.0
             out['prequential_joint_coverage_pct'] = j
             out['prequential_joint_far_pct'] = 100.0 - j
+
+        # Mean interval width in force at each decision, per feature. Averaged over the
+        # chunks the chart could actually judge, so it describes the interval the chart
+        # used rather than the one it finished with.
+        out['prequential_width_per_feature'] = {
+            feat: (w['sum'] / w['n'] if w['n'] else float('nan'))
+            for feat, w in self._preq_width.items()
+        }
         return out
 
     def compute_interval_metrics(self, sample_df: Optional[pd.DataFrame] = None) -> dict:

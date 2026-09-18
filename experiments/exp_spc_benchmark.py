@@ -158,6 +158,17 @@ def _preq_rates(history: list, labels: list) -> dict:
     }
 
 
+def _width_ratio(mean_widths: dict, ref_widths: dict, features: list) -> float:
+    """Mean over features of (width / in-control reference width).
+
+    Same normalisation as the in-sample figure; only the numerator differs, being the
+    width held at each decision rather than the final one.
+    """
+    r = [mean_widths[f] / ref_widths[f] for f in features
+         if ref_widths.get(f, 0) > 0 and mean_widths.get(f) == mean_widths.get(f)]
+    return float(np.mean(r)) if r else float('nan')
+
+
 def _fixed_limit_preq(series: dict, features: list, bounds: dict, skip_n: int) -> dict:
     """Prequential coverage for a chart whose limits never move after Phase I.
 
@@ -170,6 +181,8 @@ def _fixed_limit_preq(series: dict, features: list, bounds: dict, skip_n: int) -
     return {
         'preq_coverage_pct': float(inb.mean() * 100.0),
         'preq_joint_coverage_pct': float(inb.all(axis=0).mean() * 100.0),
+        # Limits never move, so the width held at each decision is the only width there is.
+        '_preq_widths': {f: bounds[f][1] - bounds[f][0] for f in features},
     }
 
 
@@ -308,6 +321,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     rbult_metrics.update(_preq_arls(rbult_chart.history, chunk_labels))
     rbult_metrics['preq_coverage_pct'] = rbult_metrics.get('prequential_coverage_pct')
     rbult_metrics['preq_joint_coverage_pct'] = rbult_metrics.get('prequential_joint_coverage_pct')
+    rbult_metrics['preq_width_ratio'] = _width_ratio(
+        rbult_metrics.get('prequential_width_per_feature', {}), ref_widths, features)
     rbult_metrics['state_values'] = rbult_chart.state_cardinality()
     rbult_metrics['state_kb_c'] = rbult_chart.state_bytes_kb()
     rbult_metrics['method'] = 'Proposed RBULT-SPC'
@@ -343,6 +358,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     nofilt_metrics.update(_preq_arls(nofilt_chart.history, chunk_labels))
     nofilt_metrics['preq_coverage_pct'] = nofilt_metrics.get('prequential_coverage_pct')
     nofilt_metrics['preq_joint_coverage_pct'] = nofilt_metrics.get('prequential_joint_coverage_pct')
+    nofilt_metrics['preq_width_ratio'] = _width_ratio(
+        nofilt_metrics.get('prequential_width_per_feature', {}), ref_widths, features)
     nofilt_metrics['state_values'] = nofilt_chart.state_cardinality()
     nofilt_metrics['state_kb_c'] = nofilt_chart.state_bytes_kb()
     nofilt_metrics['total_time_sec'] = nofilt_total_time
@@ -480,7 +497,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     conv_history = []
     history_buffer = {feat: [] for feat in features}
     conv_state_values = 0
-    conv_preq = {'covered': 0, 'total': 0, 'joint_covered': 0, 'joint_total': 0}
+    conv_preq = {'covered': 0, 'total': 0, 'joint_covered': 0, 'joint_total': 0, 'w': {}, 'wn': 0}
 
     # Process chunks with full accumulated history
     for i in range(num_chunks):
@@ -500,6 +517,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
                 plo, phi = np.percentile(hv, [0.5, 99.5])
                 v = chunk_df[feat].values
                 inb = (v >= plo) & (v <= phi)
+                conv_preq['w'][feat] = conv_preq['w'].get(feat, 0.0) + (phi - plo)
+                conv_preq['wn'] = conv_preq.get('wn', 0)
                 conv_preq['covered'] += int(inb.sum())
                 conv_preq['total'] += inb.size
                 joint_inb = inb if joint_inb is None else (joint_inb & inb)
@@ -507,6 +526,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
                     preq_ooc = True
             conv_preq['joint_covered'] += int(joint_inb.sum())
             conv_preq['joint_total'] += joint_inb.size
+            conv_preq['wn'] += 1
 
         for feat in features:
             history_buffer[feat].extend(chunk_df[feat].tolist())
@@ -545,6 +565,9 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         **_preq_arls(conv_history, chunk_labels),
         'preq_coverage_pct': conv_preq['covered'] / max(1, conv_preq['total']) * 100.0,
         'preq_joint_coverage_pct': conv_preq['joint_covered'] / max(1, conv_preq['joint_total']) * 100.0,
+        'preq_width_ratio': _width_ratio(
+            {f: conv_preq['w'][f] / max(1, conv_preq['wn']) for f in conv_preq['w']},
+            ref_widths, features),
         'state_values': conv_state_values,
         'state_kb_c': conv_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in conv_history if h['any_ooc']),
@@ -580,7 +603,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     boot_history = []
     boot_buffer = {feat: [] for feat in features}
     boot_state_values = 0
-    boot_preq = {'covered': 0, 'total': 0, 'joint_covered': 0, 'joint_total': 0}
+    boot_preq = {'covered': 0, 'total': 0, 'joint_covered': 0, 'joint_total': 0, 'w': {}, 'wn': 0}
 
     for i in range(num_chunks):
         chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
@@ -597,6 +620,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
                 blo, bhi = np.percentile(hv[bidx], [0.5, 99.5], axis=1)
                 v = chunk_df[feat].values
                 inb = (v >= blo.mean()) & (v <= bhi.mean())
+                boot_preq['w'][feat] = boot_preq['w'].get(feat, 0.0) + float(bhi.mean() - blo.mean())
                 boot_preq['covered'] += int(inb.sum())
                 boot_preq['total'] += inb.size
                 joint_inb = inb if joint_inb is None else (joint_inb & inb)
@@ -604,6 +628,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
                     preq_ooc = True
             boot_preq['joint_covered'] += int(joint_inb.sum())
             boot_preq['joint_total'] += joint_inb.size
+            boot_preq['wn'] += 1
 
         for feat in features:
             boot_buffer[feat].extend(chunk_df[feat].tolist())
@@ -652,6 +677,9 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         **_preq_arls(boot_history, chunk_labels),
         'preq_coverage_pct': boot_preq['covered'] / max(1, boot_preq['total']) * 100.0,
         'preq_joint_coverage_pct': boot_preq['joint_covered'] / max(1, boot_preq['joint_total']) * 100.0,
+        'preq_width_ratio': _width_ratio(
+            {f: boot_preq['w'][f] / max(1, boot_preq['wn']) for f in boot_preq['w']},
+            ref_widths, features),
         'state_values': boot_state_values,
         'state_kb_c': boot_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
@@ -666,6 +694,10 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # ================================================================== #
     # 5. Benchmark Summary Display & Export                              #
     # ================================================================== #
+    # Fixed-limit charts: their only width is the one they always held.
+    for m in (shewhart_metrics, ewma_metrics):
+        m['preq_width_ratio'] = _width_ratio(m.pop('_preq_widths'), ref_widths, features)
+
     all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics, boot_metrics,
                    nofilt_metrics, rbult_metrics]
 
@@ -676,7 +708,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         ('Coverage 1-step-ahead (%)',    'preq_coverage_pct',    '{:.2f}'),
         ('Joint Cov. in-sample (%)',     'joint_coverage_pct',   '{:.2f}'),
         ('Joint Cov. 1-step-ahead (%)',  'preq_joint_coverage_pct', '{:.2f}'),
-        ('Width ratio vs in-control',    'width_ratio',          '{:.3f}'),
+        ('Width ratio in-sample',        'width_ratio',          '{:.3f}'),
+        ('Width ratio 1-step-ahead',     'preq_width_ratio',     '{:.3f}'),
         ('Detection in-sample (%)',      'detection_pct',        '{:.2f}'),
         ('Detection 1-step-ahead (%)',   'preq_detection_pct',   '{:.2f}'),
         ('Chunk FAR in-sample (%)',      '_chunk_far_pct',       '{:.2f}'),
@@ -737,7 +770,8 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'Coverage 1-step-ahead (%)': 'Against the limits in force before each chunk arrived. Excludes the first chunk. EWMA scores its own smoothed statistic, so its column is not comparable.',
         'Joint Cov. in-sample (%)': 'Inside the limits on ALL D dimensions at once -- what Bonferroni claims to control. Decays as (marginal)^D when limits do not tighten with D.',
         'Joint Cov. 1-step-ahead (%)': 'The same under the deployed protocol, and the one to quote.',
-        'Width ratio vs in-control': 'Width divided by the interval covering 1-alpha_dim of IN-CONTROL rows, per feature, then averaged. 1.0 is correct; above is over-wide. The companion to coverage, since unbounded limits cover everything.',
+        'Width ratio in-sample': 'FINAL width over the in-control reference, per feature then averaged. 1.0 is correct; above is over-wide.',
+        'Width ratio 1-step-ahead': 'Mean width HELD AT EACH DECISION over the same reference. Lower than the in-sample figure for a widening-only chart, which spends most of the stream narrower than it ends.',
         'Detection in-sample (%)': 'Share of fault chunks alarmed, judged AFTER the chunk updated the limits. Optimistic for a widening-only chart.',
         'Detection 1-step-ahead (%)': 'Judged against the limits in force before the chunk arrived -- what a deployed chart does. Excludes chunk 0.',
         'Chunk FAR 1-step-ahead (%)': 'Its companion. Detection is only meaningful beside the false-alarm rate from the same protocol.',
