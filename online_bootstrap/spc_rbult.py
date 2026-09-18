@@ -386,7 +386,8 @@ class RBULTControlChart:
         idx = df_chunk.index[1:] if drop_first else df_chunk.index
         return pd.DataFrame(out, index=idx)
 
-    def _score_prequential(self, df_chunk: pd.DataFrame, chunk_len: int) -> None:
+    def _score_prequential(self, df_chunk: pd.DataFrame, chunk_len: int,
+                           ooc_threshold_count: Optional[int] = None) -> dict:
         """Score a chunk against the limits held *before* it updates them.
 
         Run as a pre-pass, so every dimension is evaluated against the state carried in
@@ -396,14 +397,29 @@ class RBULTControlChart:
 
         Joint coverage is only accumulated on chunks where every monitored dimension
         already has limits, so the marginal and joint denominators stay consistent.
+
+        The ALARM decision is taken here too, under the same rule update_chunk applies,
+        and returned rather than stored on the counters. It is the decision a deployed
+        chart would make: limits exist before the data they judge. The alarm recorded in
+        update_chunk is not that -- the chunk widens the limits first and is then measured
+        against the widened ones, so samples that pushed a boundary out are scored as
+        inside it. Since RBULT's limits only widen, an anomaly can erase its own evidence.
+
+        Returns:
+            {'any_ooc': bool or None, 'ooc_counts': {feat: int}, 'evaluable': bool}.
+            any_ooc is None on chunks where no dimension has limits yet.
         """
         joint = None
+        counts: Dict[str, int] = {}
+        any_ooc = False
+        evaluable = False
         for feat in self.features:
             if feat not in df_chunk.columns:
                 continue
             eng = self.engines[feat]
             if eng.total_size <= 0:
                 continue
+            evaluable = True
             lcl, ucl = eng.exp_l, eng.exp_r
 
             vals = df_chunk[feat].dropna().values
@@ -411,6 +427,10 @@ class RBULTControlChart:
                 s = self._preq[feat]
                 s['covered'] += int(np.sum((vals >= lcl) & (vals <= ucl)))
                 s['total'] += len(vals)
+                n_out = int(np.sum((vals < lcl) | (vals > ucl)))
+                counts[feat] = n_out
+                if n_out >= self.resolve_threshold(feat, chunk_len, ooc_threshold_count):
+                    any_ooc = True
 
             raw = df_chunk[feat].values
             in_bounds = (raw >= lcl) & (raw <= ucl)
@@ -419,6 +439,10 @@ class RBULTControlChart:
         if joint is not None:
             self._preq_joint['covered'] += int(np.sum(joint))
             self._preq_joint['total'] += chunk_len
+
+        return {'any_ooc': any_ooc if evaluable else None,
+                'ooc_counts': counts,
+                'evaluable': evaluable}
 
     def _update_width_stats(self, feat: str, lcl: float, ucl: float,
                             vals: List[float]) -> None:
@@ -539,13 +563,19 @@ class RBULTControlChart:
             'sample_ooc_count': 0,
             'thresholds': {},
             'latency_ms': 0.0,
-            'memory_kb': 0.0
+            'memory_kb': 0.0,
+            # One-step-ahead alarm: the decision taken against the limits in force before
+            # this chunk arrived. None on the first chunk, where no limits exist yet.
+            'preq_any_ooc': None,
+            'preq_ooc_counts': {}
         }
         phase1_row = []
 
         # Pre-pass: score this chunk against the limits carried in from chunks 1..m-1,
         # before any of them are widened by this chunk's data.
-        self._score_prequential(df_chunk, chunk_len)
+        preq = self._score_prequential(df_chunk, chunk_len, ooc_threshold_count)
+        chunk_summary['preq_any_ooc'] = preq['any_ooc']
+        chunk_summary['preq_ooc_counts'] = preq['ooc_counts']
 
         # Update RBULT bounds per feature channel
         for feat in self.features:
