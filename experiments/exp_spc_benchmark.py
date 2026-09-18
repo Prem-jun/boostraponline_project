@@ -110,25 +110,6 @@ def _detection_rate(history: list, labels: list) -> float:
     hit = sum(1 for h, l in zip(history, labels) if l == 1 and h['any_ooc'])
     return float(hit / n_fault * 100.0)
 
-def _latency_stats(history: list) -> dict:
-    """Latency distribution for a baseline, matching what compute_spc_metrics reports.
-
-    The per-chunk cost is heavily right-skewed for any method with a lazy or conditional
-    step, so a mean on its own is not representative: RBULT's mean is 84.6 ms against a
-    median of 1.3 ms on AI4I. Reporting only the mean for the baselines while the proposed
-    method carried median/p95/p99/max made the two sides unequal to read.
-    """
-    lat = np.array([h['latency_ms'] for h in history], dtype=float)
-    if lat.size == 0:
-        lat = np.array([0.0])
-    return {
-        'avg_latency_ms': float(lat.mean()),
-        'latency_median_ms': float(np.median(lat)),
-        'latency_p95_ms': float(np.percentile(lat, 95)),
-        'latency_p99_ms': float(np.percentile(lat, 99)),
-        'latency_max_ms': float(lat.max()),
-    }
-
 def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.csv',
                       chunk_size: int = 100,
                       outlier_filter: bool = True,
@@ -258,7 +239,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'total_samples': len(df),
         **_bound_metrics(raw_series, features, shewhart_bounds),
         'detection_pct': _detection_rate(shewhart_history, chunk_labels),
-        **_latency_stats(shewhart_history),
         'state_values': state_cardinality(shewhart_bounds),
         'state_kb_c': state_bytes_kb(shewhart_bounds),
         'total_ooc_chunks': sum(1 for h in shewhart_history if h['any_ooc']),
@@ -322,7 +302,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'total_samples': len(df),
         **_bound_metrics(ewma_series, features, ewma_bounds),
         'detection_pct': _detection_rate(ewma_history, chunk_labels),
-        **_latency_stats(ewma_history),
         'state_values': state_cardinality(ewma_bounds) + state_cardinality(ewma_stats),
         'state_kb_c': state_bytes_kb(ewma_bounds) + state_bytes_kb(ewma_stats),
         'total_ooc_chunks': sum(1 for h in ewma_history if h['any_ooc']),
@@ -382,7 +361,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'total_samples': len(df),
         **_bound_metrics(raw_series, features, conv_bounds),
         'detection_pct': _detection_rate(conv_history, chunk_labels),
-        **_latency_stats(conv_history),
         'state_values': conv_state_values,
         'state_kb_c': conv_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in conv_history if h['any_ooc']),
@@ -463,7 +441,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'total_samples': len(df),
         **_bound_metrics(raw_series, features, boot_bounds),
         'detection_pct': _detection_rate(boot_history, chunk_labels),
-        **_latency_stats(boot_history),
         'state_values': boot_state_values,
         'state_kb_c': boot_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
@@ -492,10 +469,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         ('ARL1 (Detection Delay)',       'arl_1',                '{:.2f}'),
         ('State values retained',        'state_values',         '{:.0f}'),
         ('State KB (count x 8 B)',       'state_kb_c',           '{:.2f}'),
-        ('Latency median (ms/chunk)',    'latency_median_ms',    '{:.4f}'),
-        ('Latency mean (ms/chunk)',      'avg_latency_ms',       '{:.4f}'),
-        ('Latency p95 (ms/chunk)',       'latency_p95_ms',       '{:.4f}'),
-        ('Latency max (ms/chunk)',       'latency_max_ms',       '{:.4f}'),
     ]
     for m in all_metrics:
         m['_chunk_far_pct'] = m['false_alarm_rate'] * 100
@@ -525,8 +498,15 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # peak_memory_kb is dropped: sys.getsizeof does not recurse, so it sized a different
     # thing for every method and was never a measurement of the same quantity. The state
     # columns replace it. compute_spc_metrics() still returns it for older scripts.
-    comparison_df = (pd.DataFrame(all_metrics)
-                     .drop(columns=['_chunk_far_pct', 'peak_memory_kb'], errors='ignore'))
+    # Dropped alongside peak_memory_kb: a wall-clock figure measured in CPython on a laptop
+    # cannot be compared across methods whose constant factors live in different libraries
+    # (numpy's C sort against scipy's Python-level fitting), and AI4I has no time column, so
+    # there is no arrival period to turn it into a feasibility statement. Where a stream does
+    # carry time, utilization U = C/T against the worst case is the right framing --
+    # PROJECT_STATUS.md sec.3. total_time_sec is kept as a run-level diagnostic only.
+    _DROP = ['_chunk_far_pct', 'peak_memory_kb', 'avg_latency_ms', 'latency_median_ms',
+             'latency_p95_ms', 'latency_p99_ms', 'latency_max_ms']
+    comparison_df = pd.DataFrame(all_metrics).drop(columns=_DROP, errors='ignore')
     comparison_df.to_csv('results/spc_ai4i_benchmark_results.csv', index=False)
 
     # The trailing column states what the row measures. It deliberately carries no verdict:
@@ -543,10 +523,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'ARL1 (Detection Delay)': 'NaN when nothing was ever detected. Not ARL0-matched across methods.',
         'State values retained': 'Axis A: numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent. Says nothing about latency.',
         'State KB (count x 8 B)': 'Axis B: axis A at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured.',
-        'Latency median (ms/chunk)': 'The reproducible statistic -- CV 2.6% across sessions, where the mean swings 15.5% within one.',
-        'Latency mean (ms/chunk)': 'Right-skewed, so the mean sits far above the typical chunk. Read beside the median.',
-        'Latency p95 (ms/chunk)': 'Driven by chunks that expand a boundary and refit distributions.',
-        'Latency max (ms/chunk)': 'Worst case observed. Real-time feasibility sizes against this, not the mean.',
     }
     hdr = " | ".join(m['method'] for m in all_metrics)
     lines = [f"# Full SPC Benchmark Results: AI4I 2020 Dataset", "",
