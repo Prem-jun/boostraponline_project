@@ -225,46 +225,35 @@ def _detection_rate(history: list, labels: list) -> float:
     hit = sum(1 for h, l in zip(history, labels) if l == 1 and h['any_ooc'])
     return float(hit / n_fault * 100.0)
 
-def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.csv',
+def run_spc_benchmark(df: pd.DataFrame,
+                      features: list,
+                      label_col: str,
+                      dataset_label: str,
+                      csv_output: str,
+                      md_output: str,
                       chunk_size: int = 100,
                       outlier_filter: bool = True,
                       ooc_threshold_count: Optional[int] = None) -> dict:
-    """Run real-time streaming SPC benchmark comparing 4 methods on AI4I dataset.
+    """Run the six-arm streaming SPC benchmark on one dataset.
+
+    Dataset-agnostic: the caller loads and labels, this runs the comparison. Written for
+    AI4I and generalised so the remaining Tier 2 datasets reuse one implementation rather
+    than a sixth copy of it -- the metric and protocol work of 18 Sep 2026 had to be
+    applied once, not per script.
 
     Args:
-        csv_path: Path to dataset CSV file.
-        chunk_size: Streaming chunk size (samples per batch).
-        outlier_filter: Whether Z-score spike filtering (Algorithm 4) is enabled.
-        ooc_threshold_count: Minimum number of sample violations to flag a chunk OOC.
+        df: Loaded frame, already labelled and with any preprocessing applied.
+        features: Monitored columns.
+        label_col: Column holding the ground-truth per-row label (0 = in control).
+        dataset_label: Name for the report heading.
+        csv_output / md_output: Where to write results.
+        chunk_size: Streaming chunk size k.
+        outlier_filter: Whether Z-score spike filtering is enabled for the proposed arm.
+        ooc_threshold_count: Chunk alarm threshold C; defaults to the rate rule.
 
     Returns:
-        Dict containing experiment metrics for all methods.
+        Dict of metrics for the proposed method.
     """
-    print(f"Loading dataset: {csv_path}...")
-    raw_df = pd.read_csv(csv_path)
-
-    # 'Tool wear [min]' is monitored as recorded, without differencing.
-    #
-    # Earlier revisions applied df['Tool wear [min]'].diff() as "stationary preprocessing".
-    # That is not appropriate here. AI4I rows are independent manufactured products, not
-    # time steps (UDI is a product index; per-channel lag-1 autocorrelation is ~0.008 on
-    # the non-temperature channels), so there is no temporal trend to difference away.
-    # Worse, 'Tool wear [min]' is a cumulative counter that resets 119 times as tools are
-    # replaced, and diff() turns each reset into a -198..-253 spike. Normal wear increments
-    # span only 2..5, so 98.8% of the derived feature's range came from those 119 artefact
-    # points, and 100% of the boundary violations RBULT recorded on that channel were tool
-    # changes rather than process anomalies.
-    df = raw_df.copy()
-
-    features = [
-        'Air temperature [K]',
-        'Process temperature [K]',
-        'Rotational speed [rpm]',
-        'Torque [Nm]',
-        'Tool wear [min]'
-    ]
-
-    label_col = 'Machine failure'
     num_chunks = int(np.ceil(len(df) / chunk_size))
 
     # Chunk alarm threshold: scale-free rate rule C = ceil(CHUNK_ALARM_RATE * k).
@@ -774,7 +763,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     _DROP = ['_chunk_far_pct', 'peak_memory_kb', 'avg_latency_ms', 'latency_median_ms',
              'latency_p95_ms', 'latency_p99_ms', 'latency_max_ms']
     comparison_df = pd.DataFrame(all_metrics).drop(columns=_DROP, errors='ignore')
-    comparison_df.to_csv('results/spc_ai4i_benchmark_results.csv', index=False)
+    comparison_df.to_csv(csv_output, index=False)
 
     # The trailing column states what the row measures. It deliberately carries no verdict:
     # earlier revisions hardcoded claims there ("Controlled at 1.60% (~1% target)",
@@ -804,7 +793,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         out.append("")
         return out
 
-    lines = [f"# Full SPC Benchmark Results: AI4I 2020 Dataset", "",
+    lines = [f"# Full SPC Benchmark Results: {dataset_label}", "",
              f"Chunk size {chunk_size}, chunk alarm threshold C = {ooc_threshold_count}, "
              f"{in_control_chunks} in-control of {num_chunks} chunks. Seed {RBULT_SEED}.", "",
              "Every metric is reported under both scoring protocols, in separate tables. A "
@@ -824,11 +813,11 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         "stream. The loosest reading available, and the protocol every earlier report in this "
         "project used. Kept so those reports can be reconciled.",
         INSAMPLE_ROWS)
-    with open('results/spc_ai4i_benchmark_comparison.md', 'w') as f:
+    with open(md_output, 'w') as f:
         f.write("\n".join(lines) + "\n")
 
-    print("\nSaved benchmark summary to: results/spc_ai4i_benchmark_results.csv")
-    print("Saved comparison table to:  results/spc_ai4i_benchmark_comparison.md")
+    print(f"\nSaved benchmark summary to: {csv_output}")
+    print(f"Saved comparison table to:  {md_output}")
 
     return rbult_metrics
 
@@ -868,5 +857,33 @@ def _compute_arl1(history: list, labels: list) -> float:
     return float(np.mean(delays)) if delays else float('nan')
 
 
+AI4I_FEATURES = [
+    'Air temperature [K]', 'Process temperature [K]',
+    'Rotational speed [rpm]', 'Torque [Nm]', 'Tool wear [min]',
+]
+
+
+def run_ai4i(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.csv') -> dict:
+    """AI4I 2020, monitored as recorded.
+
+    'Tool wear [min]' is NOT differenced. Earlier revisions applied .diff() as "stationary
+    preprocessing", which is wrong here: AI4I rows are independent manufactured products
+    rather than time steps (UDI is a product index, and there is no time column at all), so
+    there is no temporal trend to remove. Worse, Tool wear is a cumulative counter that
+    resets 119 times as tools are replaced, and diff() turns each reset into a -198..-253
+    spike. Normal wear increments span 2..5, so 98.8% of the derived feature's range came
+    from those 119 artefacts, and every boundary violation RBULT recorded on that channel
+    was a tool change rather than a process anomaly.
+    """
+    print(f"Loading dataset: {csv_path}...")
+    df = pd.read_csv(csv_path)
+    return run_spc_benchmark(
+        df=df, features=AI4I_FEATURES, label_col='Machine failure',
+        dataset_label='AI4I 2020 Dataset',
+        csv_output='results/spc_ai4i_benchmark_results.csv',
+        md_output='results/spc_ai4i_benchmark_comparison.md',
+        chunk_size=100)
+
+
 if __name__ == '__main__':
-    run_spc_benchmark()
+    run_ai4i()
