@@ -11,5 +11,4 @@ Chunk size 100, chunk alarm threshold C = 5, 6 in-control of 100 chunks.
 | **ARL1 (Detection Delay)** | 1.02 | 1.00 | 2.59 | 1.68 | 11.40 | NaN when nothing was ever detected. Not ARL0-matched across methods. |
 | **State values retained** | 10 | 15 | 50000 | 2050000 | 433 | Axis A: numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent. Says nothing about latency. |
 | **State KB (count x 8 B)** | 0.08 | 0.12 | 390.62 | 16015.62 | 3.38 | Axis B: axis A at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured. |
-| **Peak Memory Footprint (KB)** | 0.23 | 0.45 | 413.78 | 16038.78 | 0.52 | DEPRECATED. sys.getsizeof does not recurse and sizes a different thing per method -- see results/AI4I_BENCHMARK_FINDINGS.md sec.1. |
-| **Avg Latency per Chunk (ms)** | 0.0143 | 0.2732 | 2.8486 | 88.9690 | 97.9556 | Mean; the per-chunk cost is right-skewed, see results/latency_profile.csv. |
+| **Avg Latency per Chunk (ms)** | 0.0139 | 0.2542 | 2.7551 | 85.7473 | 84.5227 | Mean; the per-chunk cost is right-skewed, see results/latency_profile.csv. |
