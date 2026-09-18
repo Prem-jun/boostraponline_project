@@ -6,7 +6,7 @@ Chunk size 100, chunk alarm threshold C = 5, 6 in-control of 100 chunks.
 |---|---|---|---|---|---|---|
 | **Overall Coverage Rate (%)** | 69.69 | 58.37 | 99.24 | 99.07 | 99.82 | Marginal, in-sample against final limits. Not comparable across methods -- EWMA scores its own smoothed statistic, not raw values. |
 | **Joint Coverage (%)** | 11.51 | 0.63 | 97.26 | 96.74 | 99.20 | Inside the limits on ALL D dimensions at once -- what Bonferroni claims to control. Decays as (marginal)^D when limits do not tighten with D. |
-| **Mean Interval Width** | 337.30 | 112.43 | 282.45 | 283.00 | 306.02 | Averaged over dimensions, in the data's own units. The necessary companion to coverage: unbounded limits cover everything. |
+| **Width ratio vs in-control** | 0.926 | 0.309 | 1.052 | 1.053 | 1.164 | Width divided by the interval covering 1-alpha_dim of IN-CONTROL rows, per feature, then averaged. 1.0 is correct; above is over-wide. The companion to coverage, since unbounded limits cover everything. |
 | **Detection Rate (%)** | 97.87 | 100.00 | 23.40 | 36.17 | 5.32 | Share of fault chunks alarmed. ARL1 alone cannot separate "slow but thorough" from "fast on the few it catches". |
 | **Chunk-level FAR (%)** | 100.00 | 100.00 | 0.00 | 0.00 | 0.00 | Over 6 in-control chunks only. |
 | **ARL0 (In-Control Run Length)** | 0.00 | 0.00 | 6.00 | 6.00 | 6.00 | Right-censored at the observation window when no false alarm occurs. |

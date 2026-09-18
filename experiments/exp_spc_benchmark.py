@@ -64,7 +64,33 @@ BOOT_SEED = 99
 
 
 
-def _bound_metrics(series: dict, features: list, bounds: dict) -> dict:
+def _reference_widths(df, features: list, label_col: str, alpha_dim: float) -> dict:
+    """Per-feature width of the interval that covers 1 - alpha_dim of IN-CONTROL data.
+
+    The denominator for the width ratio. Restricted to rows the label marks as in control,
+    which is the correction PROJECT_STATUS.md sec.4.1 asks for: oracle_widths() in
+    exp_alpha_filter_ablation.py is handed the whole dataframe, so the reference is
+    inflated by the very anomalies the chart is supposed to flag and every efficiency
+    figure computed against it flatters the method.
+
+    The filter is per ROW, not per chunk. AI4I has 9,661 in-control rows against only 6
+    in-control chunks, so a row-level reference rests on roughly 48 observations per tail
+    at alpha_dim = 0.01, where a chunk-level one would rest on three.
+
+    Naming: this is an empirical quantile of the observed sample, not an oracle. Only
+    Tier 1, whose generating distribution is known in closed form, has a real one.
+    """
+    ic = df[label_col].values == 0
+    q_lo, q_hi = 100.0 * alpha_dim / 2.0, 100.0 * (1.0 - alpha_dim / 2.0)
+    out = {}
+    for feat in features:
+        lo, hi = np.percentile(df[feat].values[ic], [q_lo, q_hi])
+        out[feat] = float(hi - lo)
+    return out
+
+
+def _bound_metrics(series: dict, features: list, bounds: dict,
+                   ref_widths: dict = None) -> dict:
     """Marginal coverage, joint coverage and mean interval width against one set of bounds.
 
     Applied identically to every method so the three are like-for-like. The pass is
@@ -85,14 +111,23 @@ def _bound_metrics(series: dict, features: list, bounds: dict) -> dict:
     """
     inb = np.stack([(series[f] >= bounds[f][0]) & (series[f] <= bounds[f][1])
                     for f in features])
-    widths = [bounds[f][1] - bounds[f][0] for f in features]
-    return {
+    widths = {f: bounds[f][1] - bounds[f][0] for f in features}
+    out = {
         'overall_coverage_pct': float(inb.mean() * 100.0),
         'sample_far_pct': float(100.0 - inb.mean() * 100.0),
         'joint_coverage_pct': float(inb.all(axis=0).mean() * 100.0),
         'joint_far_pct': float(100.0 - inb.all(axis=0).mean() * 100.0),
-        'mean_interval_width': float(np.mean(widths)),
+        'interval_width_per_feature': {f: float(widths[f]) for f in features},
     }
+    if ref_widths is not None:
+        # Normalise per feature BEFORE averaging. A raw mean of the widths is not a
+        # meaningful quantity: the monitored channels are in kelvin, rpm, newton-metres and
+        # minutes, so rotational speed alone carries 73-80% of it, and the ordering it
+        # produces reverses once the units are removed -- Shewhart looks widest on the raw
+        # mean (337.3) and is in fact the narrowest relative to the data (0.68).
+        ratios = [widths[f] / ref_widths[f] for f in features if ref_widths[f] > 0]
+        out['width_ratio'] = float(np.mean(ratios)) if ratios else float('nan')
+    return out
 
 
 def _detection_rate(history: list, labels: list) -> float:
@@ -166,6 +201,11 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # The monitored values, reused by every method's bound pass.
     raw_series = {feat: df[feat].values for feat in features}
 
+    # Width denominator: the interval covering 1 - alpha_dim of in-control rows, at the
+    # study's nominal per-dimension level. One yardstick for every method.
+    alpha_dim_ref = 0.05 / len(features)
+    ref_widths = _reference_widths(df, features, label_col, alpha_dim_ref)
+
     chunk_labels = []
     for i in range(num_chunks):
         chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
@@ -195,7 +235,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     rbult_metrics['total_time_sec'] = rbult_total_time
     _rb = rbult_chart.get_control_limits()
     rbult_metrics.update(_bound_metrics(raw_series, features,
-                                        {f: tuple(_rb[f]) for f in features}))
+                                        {f: tuple(_rb[f]) for f in features}, ref_widths))
     rbult_metrics['detection_pct'] = _detection_rate(rbult_chart.history, chunk_labels)
     rbult_metrics['state_values'] = rbult_chart.state_cardinality()
     rbult_metrics['state_kb_c'] = rbult_chart.state_bytes_kb()
@@ -237,7 +277,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'method': 'Baseline Shewhart Chart',
         'total_chunks': num_chunks,
         'total_samples': len(df),
-        **_bound_metrics(raw_series, features, shewhart_bounds),
+        **_bound_metrics(raw_series, features, shewhart_bounds, ref_widths),
         'detection_pct': _detection_rate(shewhart_history, chunk_labels),
         'state_values': state_cardinality(shewhart_bounds),
         'state_kb_c': state_bytes_kb(shewhart_bounds),
@@ -300,7 +340,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'method': 'Baseline EWMA Chart',
         'total_chunks': num_chunks,
         'total_samples': len(df),
-        **_bound_metrics(ewma_series, features, ewma_bounds),
+        **_bound_metrics(ewma_series, features, ewma_bounds, ref_widths),
         'detection_pct': _detection_rate(ewma_history, chunk_labels),
         'state_values': state_cardinality(ewma_bounds) + state_cardinality(ewma_stats),
         'state_kb_c': state_bytes_kb(ewma_bounds) + state_bytes_kb(ewma_stats),
@@ -359,7 +399,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'method': 'Baseline Full-History Percentile',
         'total_chunks': num_chunks,
         'total_samples': len(df),
-        **_bound_metrics(raw_series, features, conv_bounds),
+        **_bound_metrics(raw_series, features, conv_bounds, ref_widths),
         'detection_pct': _detection_rate(conv_history, chunk_labels),
         'state_values': conv_state_values,
         'state_kb_c': conv_state_values * 8 / 1024.0,
@@ -439,7 +479,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         'method': f'Baseline Conventional Bootstrap (B={BOOT_B})',
         'total_chunks': num_chunks,
         'total_samples': len(df),
-        **_bound_metrics(raw_series, features, boot_bounds),
+        **_bound_metrics(raw_series, features, boot_bounds, ref_widths),
         'detection_pct': _detection_rate(boot_history, chunk_labels),
         'state_values': boot_state_values,
         'state_kb_c': boot_state_values * 8 / 1024.0,
@@ -462,7 +502,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     ROWS = [
         ('Overall Coverage Rate (%)',    'overall_coverage_pct', '{:.2f}'),
         ('Joint Coverage (%)',           'joint_coverage_pct',   '{:.2f}'),
-        ('Mean Interval Width',          'mean_interval_width',  '{:.2f}'),
+        ('Width ratio vs in-control',    'width_ratio',          '{:.3f}'),
         ('Detection Rate (%)',           'detection_pct',        '{:.2f}'),
         ('Chunk-level FAR (%)',          '_chunk_far_pct',       '{:.2f}'),
         ('ARL0 (In-Control Run Length)', 'arl_0',                '{:.2f}'),
@@ -516,7 +556,7 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     NOTES = {
         'Overall Coverage Rate (%)': 'Marginal, in-sample against final limits. Not comparable across methods -- EWMA scores its own smoothed statistic, not raw values.',
         'Joint Coverage (%)': 'Inside the limits on ALL D dimensions at once -- what Bonferroni claims to control. Decays as (marginal)^D when limits do not tighten with D.',
-        'Mean Interval Width': 'Averaged over dimensions, in the data\'s own units. The necessary companion to coverage: unbounded limits cover everything.',
+        'Width ratio vs in-control': 'Width divided by the interval covering 1-alpha_dim of IN-CONTROL rows, per feature, then averaged. 1.0 is correct; above is over-wide. The companion to coverage, since unbounded limits cover everything.',
         'Detection Rate (%)': 'Share of fault chunks alarmed. ARL1 alone cannot separate "slow but thorough" from "fast on the few it catches".',
         'Chunk-level FAR (%)': f'Over {in_control_chunks} in-control chunks only.',
         'ARL0 (In-Control Run Length)': 'Right-censored at the observation window when no false alarm occurs.',
