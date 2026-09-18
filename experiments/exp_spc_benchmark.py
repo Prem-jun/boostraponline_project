@@ -63,6 +63,53 @@ BOOT_SEED = 99
 
 
 
+
+def _bound_metrics(series: dict, features: list, bounds: dict) -> dict:
+    """Marginal coverage, joint coverage and mean interval width against one set of bounds.
+
+    Applied identically to every method so the three are like-for-like. The pass is
+    in-sample against the FINAL limits, which is how the proposed method and Shewhart
+    already computed marginal coverage; the two history-keeping baselines previously
+    accumulated theirs chunk by chunk against the limits of the moment, so their coverage
+    figure moves slightly with this change. The protocols now match, which they did not
+    before -- see results/AI4I_BENCHMARK_FINDINGS.md sec.3.
+
+    `series` carries the quantity each chart actually monitors: raw values for Shewhart,
+    the percentile baselines and RBULT, and the smoothed statistic for EWMA, which is what
+    its limits are drawn for. That asymmetry is a property of EWMA, not of this function,
+    and is why its coverage is not comparable with the others.
+
+    Joint coverage is the fraction of observations inside the limits on ALL D dimensions
+    at once. It is the quantity Bonferroni claims to control, and it decays as
+    (marginal)^D when the limits do not tighten with D, which marginal coverage hides.
+    """
+    inb = np.stack([(series[f] >= bounds[f][0]) & (series[f] <= bounds[f][1])
+                    for f in features])
+    widths = [bounds[f][1] - bounds[f][0] for f in features]
+    return {
+        'overall_coverage_pct': float(inb.mean() * 100.0),
+        'sample_far_pct': float(100.0 - inb.mean() * 100.0),
+        'joint_coverage_pct': float(inb.all(axis=0).mean() * 100.0),
+        'joint_far_pct': float(100.0 - inb.all(axis=0).mean() * 100.0),
+        'mean_interval_width': float(np.mean(widths)),
+    }
+
+
+def _detection_rate(history: list, labels: list) -> float:
+    """Percentage of fault chunks that raised an alarm.
+
+    ARL1 cannot stand alone: it averages the delay over the chunks a method caught, so a
+    chart that fires on two faults quickly and misses the rest scores better than one that
+    catches everything a little later. results/spc_total_vs_perfeature_report.md records
+    the case that made this concrete -- a baseline with 0.00% chunk FAR, ARL0 of 38 and
+    ARL1 of 1.00 on TEP that had in fact never alarmed at all.
+    """
+    n_fault = sum(1 for l in labels if l == 1)
+    if n_fault == 0:
+        return float('nan')
+    hit = sum(1 for h, l in zip(history, labels) if l == 1 and h['any_ooc'])
+    return float(hit / n_fault * 100.0)
+
 def _latency_stats(history: list) -> dict:
     """Latency distribution for a baseline, matching what compute_spc_metrics reports.
 
@@ -135,6 +182,9 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     print(f"Chunk size: {chunk_size}")
     print(f"Chunk Alarm Threshold: >= {ooc_threshold_count} sample violations per chunk")
 
+    # The monitored values, reused by every method's bound pass.
+    raw_series = {feat: df[feat].values for feat in features}
+
     chunk_labels = []
     for i in range(num_chunks):
         chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
@@ -162,6 +212,10 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     rbult_total_time = time.perf_counter() - start_time
     rbult_metrics = rbult_chart.compute_spc_metrics(true_labels=chunk_labels, sample_df=df)
     rbult_metrics['total_time_sec'] = rbult_total_time
+    _rb = rbult_chart.get_control_limits()
+    rbult_metrics.update(_bound_metrics(raw_series, features,
+                                        {f: tuple(_rb[f]) for f in features}))
+    rbult_metrics['detection_pct'] = _detection_rate(rbult_chart.history, chunk_labels)
     rbult_metrics['state_values'] = rbult_chart.state_cardinality()
     rbult_metrics['state_kb_c'] = rbult_chart.state_bytes_kb()
     rbult_metrics['method'] = 'Proposed RBULT-SPC'
@@ -198,23 +252,17 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     shewhart_fa = sum(1 for h, label in zip(shewhart_history, chunk_labels) if h['any_ooc'] and label == 0)
     in_control_chunks = sum(1 for label in chunk_labels if label == 0)
 
-    shewhart_covered = sum(
-        np.sum((df[feat].values >= shewhart_bounds[feat][0]) & (df[feat].values <= shewhart_bounds[feat][1]))
-        for feat in features
-    )
-    shewhart_coverage = (shewhart_covered / (len(df) * len(features))) * 100.0
-
     shewhart_metrics = {
         'method': 'Baseline Shewhart Chart',
         'total_chunks': num_chunks,
         'total_samples': len(df),
+        **_bound_metrics(raw_series, features, shewhart_bounds),
+        'detection_pct': _detection_rate(shewhart_history, chunk_labels),
         **_latency_stats(shewhart_history),
         'state_values': state_cardinality(shewhart_bounds),
         'state_kb_c': state_bytes_kb(shewhart_bounds),
         'total_ooc_chunks': sum(1 for h in shewhart_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in shewhart_history if h['any_ooc']) / num_chunks,
-        'overall_coverage_pct': shewhart_coverage,
-        'sample_far_pct': 100.0 - shewhart_coverage,
         'false_alarm_rate': (shewhart_fa / in_control_chunks
                              if in_control_chunks > 0 else float('nan')),
         'arl_0': _compute_arl0(shewhart_history, chunk_labels, in_control_chunks),
@@ -238,7 +286,10 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
         ewma_bounds[feat] = (mu - margin, mu + margin)
 
     ewma_history = []
-    ewma_covered = 0
+    # The EWMA statistic per sample, kept so coverage, joint coverage and width are
+    # evaluated on the quantity this chart's limits are actually drawn for.
+    ewma_series = {feat: np.empty(len(df), dtype=float) for feat in features}
+    ewma_pos = 0
 
     for i in range(num_chunks):
         chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
@@ -249,34 +300,33 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
             vals = chunk_df[feat].values
             lcl, ucl = ewma_bounds[feat]
             ooc_cnt = 0
-            for v in vals:
+            for j, v in enumerate(vals):
                 ewma_stats[feat] = lam * v + (1.0 - lam) * ewma_stats[feat]
+                ewma_series[feat][ewma_pos + j] = ewma_stats[feat]
                 if ewma_stats[feat] < lcl or ewma_stats[feat] > ucl:
                     ooc_cnt += 1
-                else:
-                    ewma_covered += 1
 
             if ooc_cnt >= ooc_threshold_count:
                 any_ooc = True
+        ewma_pos += len(chunk_df)
 
         t_latency = (time.perf_counter() - t_start) * 1000.0
         ewma_history.append({'any_ooc': any_ooc, 'latency_ms': t_latency})
 
     ewma_total_time = time.perf_counter() - start_time
     ewma_fa = sum(1 for h, label in zip(ewma_history, chunk_labels) if h['any_ooc'] and label == 0)
-    ewma_coverage = (ewma_covered / (len(df) * len(features))) * 100.0
 
     ewma_metrics = {
         'method': 'Baseline EWMA Chart',
         'total_chunks': num_chunks,
         'total_samples': len(df),
+        **_bound_metrics(ewma_series, features, ewma_bounds),
+        'detection_pct': _detection_rate(ewma_history, chunk_labels),
         **_latency_stats(ewma_history),
         'state_values': state_cardinality(ewma_bounds) + state_cardinality(ewma_stats),
         'state_kb_c': state_bytes_kb(ewma_bounds) + state_bytes_kb(ewma_stats),
         'total_ooc_chunks': sum(1 for h in ewma_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in ewma_history if h['any_ooc']) / num_chunks,
-        'overall_coverage_pct': ewma_coverage,
-        'sample_far_pct': 100.0 - ewma_coverage,
         'false_alarm_rate': (ewma_fa / in_control_chunks
                              if in_control_chunks > 0 else float('nan')),
         'arl_0': _compute_arl0(ewma_history, chunk_labels, in_control_chunks),
@@ -290,7 +340,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     print("\n--- [4/5] Running Baseline 3: Conventional Full-History Percentile ---")
     start_time = time.perf_counter()
     conv_history = []
-    conv_covered = 0
     history_buffer = {feat: [] for feat in features}
     conv_state_values = 0
 
@@ -310,7 +359,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
             lcl, ucl = np.percentile(hist_vals, [0.5, 99.5])
             vals = chunk_df[feat].values
             ooc_cnt = np.sum((vals < lcl) | (vals > ucl))
-            conv_covered += np.sum((vals >= lcl) & (vals <= ucl))
             if ooc_cnt >= ooc_threshold_count:
                 any_ooc = True
 
@@ -323,19 +371,22 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
 
     conv_total_time = time.perf_counter() - start_time
     conv_fa = sum(1 for h, label in zip(conv_history, chunk_labels) if h['any_ooc'] and label == 0)
-    conv_coverage = (conv_covered / (len(df) * len(features))) * 100.0
+    # Final limits, i.e. those fitted on the whole accumulated history, so the pass matches
+    # the one applied to every other method.
+    conv_bounds = {feat: tuple(np.percentile(np.asarray(history_buffer[feat]), [0.5, 99.5]))
+                   for feat in features}
 
     conv_metrics = {
         'method': 'Baseline Full-History Percentile',
         'total_chunks': num_chunks,
         'total_samples': len(df),
+        **_bound_metrics(raw_series, features, conv_bounds),
+        'detection_pct': _detection_rate(conv_history, chunk_labels),
         **_latency_stats(conv_history),
         'state_values': conv_state_values,
         'state_kb_c': conv_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in conv_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in conv_history if h['any_ooc']) / num_chunks,
-        'overall_coverage_pct': conv_coverage,
-        'sample_far_pct': 100.0 - conv_coverage,
         'false_alarm_rate': (conv_fa / in_control_chunks
                              if in_control_chunks > 0 else float('nan')),
         'arl_0': _compute_arl0(conv_history, chunk_labels, in_control_chunks),
@@ -362,7 +413,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     boot_rng = np.random.default_rng(BOOT_SEED)
     start_time = time.perf_counter()
     boot_history = []
-    boot_covered = 0
     boot_buffer = {feat: [] for feat in features}
     boot_state_values = 0
 
@@ -385,7 +435,6 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
 
             vals = chunk_df[feat].values
             ooc_cnt = np.sum((vals < lcl) | (vals > ucl))
-            boot_covered += np.sum((vals >= lcl) & (vals <= ucl))
             if ooc_cnt >= ooc_threshold_count:
                 any_ooc = True
 
@@ -400,19 +449,25 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
 
     boot_total_time = time.perf_counter() - start_time
     boot_fa = sum(1 for h, label in zip(boot_history, chunk_labels) if h['any_ooc'] and label == 0)
-    boot_coverage = (boot_covered / (len(df) * len(features))) * 100.0
+    # Final limits from B resamples of the whole accumulated history, same pass as above.
+    boot_bounds = {}
+    for feat in features:
+        hv = np.asarray(boot_buffer[feat], dtype=float)
+        idx = boot_rng.integers(0, hv.size, size=(BOOT_B, hv.size))
+        lo_b, hi_b = np.percentile(hv[idx], [0.5, 99.5], axis=1)
+        boot_bounds[feat] = (float(lo_b.mean()), float(hi_b.mean()))
 
     boot_metrics = {
         'method': f'Baseline Conventional Bootstrap (B={BOOT_B})',
         'total_chunks': num_chunks,
         'total_samples': len(df),
+        **_bound_metrics(raw_series, features, boot_bounds),
+        'detection_pct': _detection_rate(boot_history, chunk_labels),
         **_latency_stats(boot_history),
         'state_values': boot_state_values,
         'state_kb_c': boot_state_values * 8 / 1024.0,
         'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in boot_history if h['any_ooc']) / num_chunks,
-        'overall_coverage_pct': boot_coverage,
-        'sample_far_pct': 100.0 - boot_coverage,
         'false_alarm_rate': (boot_fa / in_control_chunks
                              if in_control_chunks > 0 else float('nan')),
         'arl_0': _compute_arl0(boot_history, chunk_labels, in_control_chunks),
@@ -429,7 +484,9 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # naming each method, so adding or removing a baseline needs no edit here.
     ROWS = [
         ('Overall Coverage Rate (%)',    'overall_coverage_pct', '{:.2f}'),
-        ('Sample-level FAR (%)',         'sample_far_pct',       '{:.2f}'),
+        ('Joint Coverage (%)',           'joint_coverage_pct',   '{:.2f}'),
+        ('Mean Interval Width',          'mean_interval_width',  '{:.2f}'),
+        ('Detection Rate (%)',           'detection_pct',        '{:.2f}'),
         ('Chunk-level FAR (%)',          '_chunk_far_pct',       '{:.2f}'),
         ('ARL0 (In-Control Run Length)', 'arl_0',                '{:.2f}'),
         ('ARL1 (Detection Delay)',       'arl_1',                '{:.2f}'),
@@ -478,7 +535,9 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # printed beside them.
     NOTES = {
         'Overall Coverage Rate (%)': 'Marginal, in-sample against final limits. Not comparable across methods -- EWMA scores its own smoothed statistic, not raw values.',
-        'Sample-level FAR (%)': '100 - coverage, same caveat.',
+        'Joint Coverage (%)': 'Inside the limits on ALL D dimensions at once -- what Bonferroni claims to control. Decays as (marginal)^D when limits do not tighten with D.',
+        'Mean Interval Width': 'Averaged over dimensions, in the data\'s own units. The necessary companion to coverage: unbounded limits cover everything.',
+        'Detection Rate (%)': 'Share of fault chunks alarmed. ARL1 alone cannot separate "slow but thorough" from "fast on the few it catches".',
         'Chunk-level FAR (%)': f'Over {in_control_chunks} in-control chunks only.',
         'ARL0 (In-Control Run Length)': 'Right-censored at the observation window when no false alarm occurs.',
         'ARL1 (Detection Delay)': 'NaN when nothing was ever detected. Not ARL0-matched across methods.',
