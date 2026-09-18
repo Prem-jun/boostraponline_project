@@ -703,23 +703,31 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
 
     # Rows are (label, key, format). Built by iterating over all_metrics rather than
     # naming each method, so adding or removing a baseline needs no edit here.
-    ROWS = [
-        ('Coverage in-sample (%)',       'overall_coverage_pct', '{:.2f}'),
-        ('Coverage 1-step-ahead (%)',    'preq_coverage_pct',    '{:.2f}'),
-        ('Joint Cov. in-sample (%)',     'joint_coverage_pct',   '{:.2f}'),
-        ('Joint Cov. 1-step-ahead (%)',  'preq_joint_coverage_pct', '{:.2f}'),
-        ('Width ratio in-sample',        'width_ratio',          '{:.3f}'),
-        ('Width ratio 1-step-ahead',     'preq_width_ratio',     '{:.3f}'),
-        ('Detection in-sample (%)',      'detection_pct',        '{:.2f}'),
-        ('Detection 1-step-ahead (%)',   'preq_detection_pct',   '{:.2f}'),
-        ('Chunk FAR in-sample (%)',      '_chunk_far_pct',       '{:.2f}'),
-        ('Chunk FAR 1-step-ahead (%)',   'preq_chunk_far_pct',   '{:.2f}'),
-        ('ARL0 in-sample',               'arl_0',                '{:.2f}'),
-        ('ARL0 1-step-ahead',            'preq_arl_0',           '{:.2f}'),
-        ('ARL1 in-sample',               'arl_1',                '{:.2f}'),
-        ('ARL1 1-step-ahead',            'preq_arl_1',           '{:.2f}'),
-        ('State values retained',        'state_values',         '{:.0f}'),
-        ('State KB (count x 8 B)',       'state_kb_c',           '{:.2f}'),
+    # Two tables, not one interleaved block. Each protocol is internally consistent and a
+    # reader can hold to one of them; an interleaved table invites picking whichever row
+    # reads better, and in-sample does not flatter uniformly -- it favours the proposed
+    # method on coverage and width and penalises it on detection and ARL1.
+    PREQ_ROWS = [
+        ('Coverage (%)',                 'preq_coverage_pct',       '{:.2f}'),
+        ('Joint Coverage (%)',           'preq_joint_coverage_pct', '{:.2f}'),
+        ('Width ratio vs in-control',    'preq_width_ratio',        '{:.3f}'),
+        ('Detection Rate (%)',           'preq_detection_pct',      '{:.2f}'),
+        ('Chunk-level FAR (%)',          'preq_chunk_far_pct',      '{:.2f}'),
+        ('ARL0',                         'preq_arl_0',              '{:.2f}'),
+        ('ARL1',                         'preq_arl_1',              '{:.2f}'),
+    ]
+    STATE_ROWS = [
+        ('State values retained',        'state_values',            '{:.0f}'),
+        ('State KB (count x 8 B)',       'state_kb_c',              '{:.2f}'),
+    ]
+    INSAMPLE_ROWS = [
+        ('Coverage (%)',                 'overall_coverage_pct',    '{:.2f}'),
+        ('Joint Coverage (%)',           'joint_coverage_pct',      '{:.2f}'),
+        ('Width ratio vs in-control',    'width_ratio',             '{:.3f}'),
+        ('Detection Rate (%)',           'detection_pct',           '{:.2f}'),
+        ('Chunk-level FAR (%)',          '_chunk_far_pct',          '{:.2f}'),
+        ('ARL0',                         'arl_0',                   '{:.2f}'),
+        ('ARL1',                         'arl_1',                   '{:.2f}'),
     ]
     for m in all_metrics:
         m['_chunk_far_pct'] = m['false_alarm_rate'] * 100
@@ -735,15 +743,22 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     names = [short.get(m['method'], m['method']) for m in all_metrics]
 
     width = 34 + len(all_metrics) * 21
-    print("\n" + "=" * width)
-    print("  FULL SPC BENCHMARK COMPARISON MATRIX")
-    print("=" * width)
-    print(f"{'Evaluation Metric':<32} | " + " | ".join(f"{n:<18}" for n in names))
-    print("-" * width)
-    for label, key, fmt in ROWS:
-        cells = " | ".join(f"{fmt.format(m[key]):<18}" for m in all_metrics)
-        print(f"{label:<32} | {cells}")
-    print("=" * width)
+
+    def _print_table(title, rows):
+        print("\n" + "=" * width)
+        print("  " + title)
+        print("=" * width)
+        print(f"{'Evaluation Metric':<32} | " + " | ".join(f"{n:<18}" for n in names))
+        print("-" * width)
+        for label, key, fmt in rows:
+            cells = " | ".join(f"{fmt.format(m[key]):<18}" for m in all_metrics)
+            print(f"{label:<32} | {cells}")
+        print("=" * width)
+
+    _print_table("TABLE 1 -- ONE-STEP-AHEAD (the deployed protocol; quote these)",
+                 PREQ_ROWS + STATE_ROWS)
+    _print_table("TABLE 2 -- IN-SAMPLE (retrospective; for reconciling older reports)",
+                 INSAMPLE_ROWS)
 
     # Save CSV and Markdown report
     os.makedirs('results', exist_ok=True)
@@ -766,33 +781,49 @@ def run_spc_benchmark(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.c
     # "Real-time Streaming (< 70 ms)") that were neither recomputed nor true of the numbers
     # printed beside them.
     NOTES = {
-        'Coverage in-sample (%)': 'Against the FINAL limits applied retrospectively to the whole stream -- the loosest reading, since those limits are the widest the chart ever held.',
-        'Coverage 1-step-ahead (%)': 'Against the limits in force before each chunk arrived. Excludes the first chunk. EWMA scores its own smoothed statistic, so its column is not comparable.',
-        'Joint Cov. in-sample (%)': 'Inside the limits on ALL D dimensions at once -- what Bonferroni claims to control. Decays as (marginal)^D when limits do not tighten with D.',
-        'Joint Cov. 1-step-ahead (%)': 'The same under the deployed protocol, and the one to quote.',
-        'Width ratio in-sample': 'FINAL width over the in-control reference, per feature then averaged. 1.0 is correct; above is over-wide.',
-        'Width ratio 1-step-ahead': 'Mean width HELD AT EACH DECISION over the same reference. Lower than the in-sample figure for a widening-only chart, which spends most of the stream narrower than it ends.',
-        'Detection in-sample (%)': 'Share of fault chunks alarmed, judged AFTER the chunk updated the limits. Optimistic for a widening-only chart.',
-        'Detection 1-step-ahead (%)': 'Judged against the limits in force before the chunk arrived -- what a deployed chart does. Excludes chunk 0.',
-        'Chunk FAR 1-step-ahead (%)': 'Its companion. Detection is only meaningful beside the false-alarm rate from the same protocol.',
-        'Chunk FAR in-sample (%)': f'Over {in_control_chunks} in-control chunks only.',
-        'Chunk FAR 1-step-ahead (%)': 'Same, judged against the limits in force before each chunk arrived.',
-        'ARL0 in-sample': 'Right-censored at the observation window when no false alarm occurs.',
-        'ARL0 1-step-ahead': 'Same statistic under the deployed protocol.',
-        'ARL1 in-sample': 'NaN when nothing was ever detected. Not ARL0-matched across methods.',
-        'ARL1 1-step-ahead': 'The one to read. Still not ARL0-matched, so it does not support a speed claim on its own.',
-        'State values retained': 'Axis A: numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent. Says nothing about latency.',
-        'State KB (count x 8 B)': 'Axis B: axis A at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured.',
+        'Coverage (%)': 'Marginal, averaged over dimensions. EWMA scores its own smoothed statistic, not raw values, so its column is not comparable with the others.',
+        'Joint Coverage (%)': 'Inside the limits on ALL D dimensions at once -- the quantity Bonferroni claims to control. Decays as (marginal)^D when limits do not tighten with D, which marginal coverage hides.',
+        'Width ratio vs in-control': 'Width over the interval covering 1-alpha_dim of IN-CONTROL rows, per feature then averaged. 1.0 is correct, above is over-wide. The companion to coverage, since unbounded limits cover everything.',
+        'Detection Rate (%)': 'Share of fault chunks alarmed. Meaningless for a chart that alarms on nearly every chunk -- read beside the FAR row.',
+        'Chunk-level FAR (%)': f'Over {in_control_chunks} in-control chunks only, so it carries little weight on this dataset.',
+        'ARL0': 'Right-censored at the observation window when no false alarm occurs.',
+        'ARL1': 'NaN when nothing was ever detected. Not ARL0-matched across methods, so it does not support a speed claim on its own.',
+        'State values retained': 'Numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent, and identical under both protocols.',
+        'State KB (count x 8 B)': 'The same count at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured.',
     }
+
     hdr = " | ".join(m['method'] for m in all_metrics)
+    sep = "|---" * (len(all_metrics) + 2) + "|"
+
+    def _md_table(title, note, rows):
+        out = [f"## {title}", "", note, "",
+               f"| Evaluation Metric | {hdr} | Note |", sep]
+        for label, key, fmt in rows:
+            cells = " | ".join(fmt.format(m[key]) for m in all_metrics)
+            out.append(f"| **{label}** | {cells} | {NOTES.get(label, '')} |")
+        out.append("")
+        return out
+
     lines = [f"# Full SPC Benchmark Results: AI4I 2020 Dataset", "",
              f"Chunk size {chunk_size}, chunk alarm threshold C = {ooc_threshold_count}, "
-             f"{in_control_chunks} in-control of {num_chunks} chunks.", "",
-             f"| Evaluation Metric | {hdr} | Note |",
-             "|---" * (len(all_metrics) + 2) + "|"]
-    for label, key, fmt in ROWS:
-        cells = " | ".join(fmt.format(m[key]) for m in all_metrics)
-        lines.append(f"| **{label}** | {cells} | {NOTES.get(label, '')} |")
+             f"{in_control_chunks} in-control of {num_chunks} chunks. Seed {RBULT_SEED}.", "",
+             "Every metric is reported under both scoring protocols, in separate tables. A "
+             "reader should hold to one of them: in-sample does not flatter uniformly -- it "
+             "favours the proposed method on coverage and width and penalises it on detection "
+             "and ARL1, so mixing rows produces a table that is wrong in its favour on every "
+             "line. See results/AI4I_BENCHMARK_FINDINGS.md sec.0 for the definitions.", ""]
+    lines += _md_table(
+        "Table 1 -- one-step-ahead",
+        "Each chunk judged against the limits in force **before it arrived**, which is what a "
+        "deployed chart does. Excludes the first chunk. **These are the figures to quote.**",
+        PREQ_ROWS + STATE_ROWS)
+    lines += ["---", ""]
+    lines += _md_table(
+        "Table 2 -- in-sample",
+        "Each chunk judged against the **final** limits, applied retrospectively to the whole "
+        "stream. The loosest reading available, and the protocol every earlier report in this "
+        "project used. Kept so those reports can be reconciled.",
+        INSAMPLE_ROWS)
     with open('results/spc_ai4i_benchmark_comparison.md', 'w') as f:
         f.write("\n".join(lines) + "\n")
 
