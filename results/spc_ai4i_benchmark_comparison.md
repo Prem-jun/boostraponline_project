@@ -8,7 +8,7 @@ Every metric is reported under both scoring protocols, in separate tables. A rea
 
 Each chunk judged against the limits in force **before it arrived**, which is what a deployed chart does. Excludes the first chunk. **These are the figures to quote.**
 
-| Evaluation Metric | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Percentile | Baseline Conventional Bootstrap (B=200) | Ablation RBULT (no Z-filter) | Proposed RBULT-SPC | Note |
+| Evaluation Metric | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Percentile | Baseline Full-History Bootstrap (B=200) | Ablation RBULT (no Z-filter) | Proposed RBULT-SPC | Note |
 |---|---|---|---|---|---|---|---|
 | **Coverage (%)** | 69.38 | 58.08 | 94.90 | 93.99 | 98.66 | 98.07 | Marginal, averaged over dimensions. EWMA scores its own smoothed statistic, not raw values, so its column is not comparable with the others. |
 | **Joint Coverage (%)** | 10.63 | 0.12 | 81.35 | 78.44 | 94.29 | 92.01 | Inside the limits on ALL D dimensions at once -- the quantity Bonferroni claims to control. Decays as (marginal)^D when limits do not tighten with D, which marginal coverage hides. |
@@ -26,7 +26,7 @@ Each chunk judged against the limits in force **before it arrived**, which is wh
 
 Each chunk judged against the **final** limits, applied retrospectively to the whole stream. The loosest reading available, and the protocol every earlier report in this project used. Kept so those reports can be reconciled.
 
-| Evaluation Metric | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Percentile | Baseline Conventional Bootstrap (B=200) | Ablation RBULT (no Z-filter) | Proposed RBULT-SPC | Note |
+| Evaluation Metric | Baseline Shewhart Chart | Baseline EWMA Chart | Baseline Full-History Percentile | Baseline Full-History Bootstrap (B=200) | Ablation RBULT (no Z-filter) | Proposed RBULT-SPC | Note |
 |---|---|---|---|---|---|---|---|
 | **Coverage (%)** | 69.69 | 58.37 | 99.24 | 99.07 | 100.00 | 99.82 | Marginal, averaged over dimensions. EWMA scores its own smoothed statistic, not raw values, so its column is not comparable with the others. |
 | **Joint Coverage (%)** | 11.51 | 0.63 | 97.26 | 96.74 | 100.00 | 99.20 | Inside the limits on ALL D dimensions at once -- the quantity Bonferroni claims to control. Decays as (marginal)^D when limits do not tighten with D, which marginal coverage hides. |

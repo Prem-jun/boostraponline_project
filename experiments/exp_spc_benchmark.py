@@ -1,38 +1,38 @@
 """
-SPC Benchmark Experiment: AI4I 2020 Predictive Maintenance Dataset
-===================================================================
+Six-arm streaming SPC benchmark, shared by every Tier 2 dataset
+==============================================================
 
-Evaluates RBULT-SPC (Memory-Bounded Adaptive Control Chart) against
-four benchmark SPC baselines on streaming sensor telemetry:
-  1. Baseline Shewhart X-Bar Control Chart
-  2. Baseline EWMA Control Chart
-  3. Baseline Conventional Full-History Percentile Chart
-  4. Baseline Conventional Bootstrap Chart (genuine resampling, B = 200)
-  5. Proposed RBULT-SPC Framework
+Dataset-agnostic: a caller loads and labels, this runs the comparison and writes both
+protocol tables. AI4I has its entry point at the bottom; the other datasets have their own
+thin modules.
 
-Baselines 3 and 4 differ in exactly one step. Baseline 3 accumulates the full history and
-calls np.percentile once; baseline 4 draws B resamples with replacement from that same
-history and averages the per-resample percentile. Earlier revisions of this script had
-only baseline 3 and named it "Full-History Bootstrap", which it never was -- there was no
-resampling anywhere in the file. Both are kept because the paper's motivation names the
-conventional bootstrap specifically, while results/ORIGINAL_DESIGN_REPORT.md finds the
-plain percentile is the harder comparator of the two.
+Arms:
+  1. Shewhart X-bar, limits mu +/- 3 sigma fitted on Phase I
+  2. EWMA, lambda = 0.2, L = 3, scored on its own smoothed statistic
+  3. Full-History Percentile -- accumulates the whole stream, np.percentile once per chunk
+  4. Bootstrap, B = 200 genuine resamples, over a sliding window by default
+  5. Proposed RBULT-SPC
+  (optional) RBULT with the Z-filter disabled, behind run_ablation
 
-Features Evaluated (monitored as recorded, no detrending):
-  - Air temperature [K]
-  - Process temperature [K]
-  - Rotational speed [rpm]
-  - Torque [Nm]
-  - Tool wear [min] (as recorded; see the note in run_spc_benchmark)
+Baselines 3 and 4 differ in one step: 3 takes a percentile of the retained data, 4
+resamples with replacement first and averages the per-resample percentile. Earlier
+revisions had only 3 and called it "Full-History Bootstrap", which it never was -- there
+was no resampling anywhere in the file.
 
-Metrics Evaluated:
-  - Overall Coverage Rate (%)
-  - Sample-level False Alarm Rate (Sample FAR %)
-  - Chunk-level False Alarm Rate (Chunk FAR %)
-  - ARL0 (In-Control Run Length)
-  - ARL1 (Fault Detection Delay)
-  - Peak Memory Footprint (KB)
-  - Latency per Chunk (ms)
+The bootstrap keeps the full history by default. MetroPT-3 is the exception: at 1.5M rows
+a full-history resample needs 2.4 GB of transient matrix per dimension and upwards of
+fifteen hours, so it uses W = 2000 as TEP does. A window is not free -- resolving a
+quantile at alpha_dim needs about W * alpha_dim / 2 points per tail, and W = 2000 leaves
+7 to 10, which measurably narrows the limits.
+
+The Z-filter ablation is off by default. It established on AI4I that the filter sets the
+interval width in full -- with it off, coverage is exactly 100% and the chart can never
+alarm -- and repeating that per dataset costs a run without adding to the finding.
+
+Metrics: coverage, joint coverage, width ratio against an in-control reference, detection,
+chunk FAR, ARL0, ARL1, state cardinality and its byte equivalent. Each is reported under
+both scoring protocols, in separate tables. Definitions are in
+results/AI4I_BENCHMARK_FINDINGS.md sec.0.
 """
 
 import os
@@ -233,7 +233,9 @@ def run_spc_benchmark(df: pd.DataFrame,
                       md_output: str,
                       chunk_size: int = 100,
                       outlier_filter: bool = True,
-                      ooc_threshold_count: Optional[int] = None) -> dict:
+                      ooc_threshold_count: Optional[int] = None,
+                      boot_window: Optional[int] = None,
+                      run_ablation: bool = False) -> dict:
     """Run the six-arm streaming SPC benchmark on one dataset.
 
     Dataset-agnostic: the caller loads and labels, this runs the comparison. Written for
@@ -250,6 +252,24 @@ def run_spc_benchmark(df: pd.DataFrame,
         chunk_size: Streaming chunk size k.
         outlier_filter: Whether Z-score spike filtering is enabled for the proposed arm.
         ooc_threshold_count: Chunk alarm threshold C; defaults to the rate rule.
+        boot_window: Sliding-window size W for the bootstrap baseline. None (default)
+            keeps the full history, which is what every dataset uses except MetroPT-3.
+            There a full-history bootstrap does not run at all -- 1.5M rows resampled per
+            chunk needs 2.4 GB of transient matrix per dimension and upwards of fifteen
+            hours -- so it takes W = 2000, matching TEP.
+
+            Note what a window costs the baseline. Resolving a quantile at alpha_dim needs
+            roughly W * alpha_dim / 2 observations in each tail, so W = 2000 leaves 7 to 10
+            of them, and the limits come out too narrow: on AI4I the windowed arm reads a
+            width ratio of 0.823 and false-alarms on 50% of in-control chunks, against
+            1.053 and 0.00% for the full history. That is a property of bounded-memory
+            resampling rather than a tuning mistake, and it is the constraint RBULT avoids
+            by accumulating the z-quantile across chunks in a P-square estimator's five
+            markers. Read the MetroPT-3 bootstrap column with that in mind.
+        run_ablation: Include the RBULT arm with the Z-filter disabled. Off by default:
+            it established on AI4I that the filter sets the interval width entirely
+            (coverage becomes exactly 100% and the chart cannot alarm), and repeating it
+            per dataset costs a run without adding to that.
 
     Returns:
         Dict of metrics for the proposed method.
@@ -316,43 +336,44 @@ def run_spc_benchmark(df: pd.DataFrame,
     rbult_metrics['state_kb_c'] = rbult_chart.state_bytes_kb()
     rbult_metrics['method'] = 'Proposed RBULT-SPC'
 
-    # ================================================================== #
-    # 1b. Ablation: RBULT with the Z-score spike filter disabled          #
-    # ================================================================== #
-    #
-    # The one ablation that isolates where the interval width comes from. With the filter
-    # off the boundary expands to cover every retained point and the tail bootstrap only
-    # ever pushes it further out, so no observation can fall outside and the chart cannot
-    # alarm. Everything else is held fixed, including the seed.
-    print("\n--- [1b] Ablation: RBULT-SPC, Z-filter disabled ---")
-    nofilt_chart = RBULTControlChart(
-        features=features,
-        minmax_flag=False,
-        outlier_filter=False,
-        alpha_sys=0.05,
-        fwer_correction='bonferroni',
-        seed=RBULT_SEED
-    )
-    start_time = time.perf_counter()
-    for i in range(num_chunks):
-        nofilt_chart.update_chunk(df.iloc[i * chunk_size : (i + 1) * chunk_size],
-                                  ooc_threshold_count=ooc_threshold_count)
-    nofilt_total_time = time.perf_counter() - start_time
-    nofilt_metrics = nofilt_chart.compute_spc_metrics(true_labels=chunk_labels, sample_df=df)
-    _nf = nofilt_chart.get_control_limits()
-    nofilt_metrics.update(_bound_metrics(raw_series, features,
-                                         {f: tuple(_nf[f]) for f in features}, ref_widths))
-    nofilt_metrics['detection_pct'] = _detection_rate(nofilt_chart.history, chunk_labels)
-    nofilt_metrics.update(_preq_rates(nofilt_chart.history, chunk_labels))
-    nofilt_metrics.update(_preq_arls(nofilt_chart.history, chunk_labels))
-    nofilt_metrics['preq_coverage_pct'] = nofilt_metrics.get('prequential_coverage_pct')
-    nofilt_metrics['preq_joint_coverage_pct'] = nofilt_metrics.get('prequential_joint_coverage_pct')
-    nofilt_metrics['preq_width_ratio'] = _width_ratio(
-        nofilt_metrics.get('prequential_width_per_feature', {}), ref_widths, features)
-    nofilt_metrics['state_values'] = nofilt_chart.state_cardinality()
-    nofilt_metrics['state_kb_c'] = nofilt_chart.state_bytes_kb()
-    nofilt_metrics['total_time_sec'] = nofilt_total_time
-    nofilt_metrics['method'] = 'Ablation RBULT (no Z-filter)'
+    if run_ablation:
+        # ================================================================== #
+        # 1b. Ablation: RBULT with the Z-score spike filter disabled          #
+        # ================================================================== #
+        #
+        # The one ablation that isolates where the interval width comes from. With the filter
+        # off the boundary expands to cover every retained point and the tail bootstrap only
+        # ever pushes it further out, so no observation can fall outside and the chart cannot
+        # alarm. Everything else is held fixed, including the seed.
+        print("\n--- [1b] Ablation: RBULT-SPC, Z-filter disabled ---")
+        nofilt_chart = RBULTControlChart(
+            features=features,
+            minmax_flag=False,
+            outlier_filter=False,
+            alpha_sys=0.05,
+            fwer_correction='bonferroni',
+            seed=RBULT_SEED
+        )
+        start_time = time.perf_counter()
+        for i in range(num_chunks):
+            nofilt_chart.update_chunk(df.iloc[i * chunk_size : (i + 1) * chunk_size],
+                                      ooc_threshold_count=ooc_threshold_count)
+        nofilt_total_time = time.perf_counter() - start_time
+        nofilt_metrics = nofilt_chart.compute_spc_metrics(true_labels=chunk_labels, sample_df=df)
+        _nf = nofilt_chart.get_control_limits()
+        nofilt_metrics.update(_bound_metrics(raw_series, features,
+                                             {f: tuple(_nf[f]) for f in features}, ref_widths))
+        nofilt_metrics['detection_pct'] = _detection_rate(nofilt_chart.history, chunk_labels)
+        nofilt_metrics.update(_preq_rates(nofilt_chart.history, chunk_labels))
+        nofilt_metrics.update(_preq_arls(nofilt_chart.history, chunk_labels))
+        nofilt_metrics['preq_coverage_pct'] = nofilt_metrics.get('prequential_coverage_pct')
+        nofilt_metrics['preq_joint_coverage_pct'] = nofilt_metrics.get('prequential_joint_coverage_pct')
+        nofilt_metrics['preq_width_ratio'] = _width_ratio(
+            nofilt_metrics.get('prequential_width_per_feature', {}), ref_widths, features)
+        nofilt_metrics['state_values'] = nofilt_chart.state_cardinality()
+        nofilt_metrics['state_kb_c'] = nofilt_chart.state_bytes_kb()
+        nofilt_metrics['total_time_sec'] = nofilt_total_time
+        nofilt_metrics['method'] = 'Ablation RBULT (no Z-filter)'
 
     # ================================================================== #
     # 2. Baseline Method: Classical Shewhart X-Bar Chart                 #
@@ -583,7 +604,7 @@ def run_spc_benchmark(df: pd.DataFrame,
     # engineers rely on conventional bootstrap to estimate LCL/UCL non-parametrically" --
     # and to show what that costs. Its RNG is a local Generator, so it does not disturb
     # the global numpy state the RBULT run above depends on.
-    print(f"\n--- [5/5] Running Baseline 4: Conventional Bootstrap Percentile (B={BOOT_B}) ---")
+    print(f"\n--- Running Baseline 4: Bootstrap (B={BOOT_B}, window={boot_window}) ---")
     boot_rng = np.random.default_rng(BOOT_SEED)
     # Separate stream for the one-step-ahead pre-pass, so drawing for it does not shift
     # the sequence the main path consumes and silently change this baseline's results.
@@ -621,6 +642,8 @@ def run_spc_benchmark(df: pd.DataFrame,
 
         for feat in features:
             boot_buffer[feat].extend(chunk_df[feat].tolist())
+            if boot_window is not None and len(boot_buffer[feat]) > boot_window:
+                del boot_buffer[feat][:-boot_window]
 
         for feat in features:
             hist_vals = np.asarray(boot_buffer[feat], dtype=float)
@@ -657,7 +680,9 @@ def run_spc_benchmark(df: pd.DataFrame,
         boot_bounds[feat] = (float(lo_b.mean()), float(hi_b.mean()))
 
     boot_metrics = {
-        'method': f'Baseline Conventional Bootstrap (B={BOOT_B})',
+        'method': (f'Baseline Sliding-Window Bootstrap (W={boot_window}, B={BOOT_B})'
+                   if boot_window is not None else
+                   f'Baseline Full-History Bootstrap (B={BOOT_B})'),
         'total_chunks': num_chunks,
         'total_samples': len(df),
         **_bound_metrics(raw_series, features, boot_bounds, ref_widths),
@@ -687,8 +712,10 @@ def run_spc_benchmark(df: pd.DataFrame,
     for m in (shewhart_metrics, ewma_metrics):
         m['preq_width_ratio'] = _width_ratio(m.pop('_preq_widths'), ref_widths, features)
 
-    all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics, boot_metrics,
-                   nofilt_metrics, rbult_metrics]
+    all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics, boot_metrics]
+    if run_ablation:
+        all_metrics.append(nofilt_metrics)
+    all_metrics.append(rbult_metrics)
 
     # Rows are (label, key, format). Built by iterating over all_metrics rather than
     # naming each method, so adding or removing a baseline needs no edit here.
@@ -725,7 +752,8 @@ def run_spc_benchmark(df: pd.DataFrame,
         'Baseline Shewhart Chart': 'Shewhart',
         'Baseline EWMA Chart': 'EWMA',
         'Baseline Full-History Percentile': 'Full-Hist Pctile',
-        f'Baseline Conventional Bootstrap (B={BOOT_B})': f'Bootstrap B={BOOT_B}',
+        f'Baseline Sliding-Window Bootstrap (W={boot_window}, B={BOOT_B})': f'Boot W={boot_window}',
+        f'Baseline Full-History Bootstrap (B={BOOT_B})': f'Boot full-hist',
         'Ablation RBULT (no Z-filter)': 'RBULT no-filter',
         'Proposed RBULT-SPC': 'RBULT-SPC',
     }
@@ -882,7 +910,7 @@ def run_ai4i(csv_path: str = 'ai4i2020_Predictive Maintenance Dataset.csv') -> d
         dataset_label='AI4I 2020 Dataset',
         csv_output='results/spc_ai4i_benchmark_results.csv',
         md_output='results/spc_ai4i_benchmark_comparison.md',
-        chunk_size=100)
+        chunk_size=100, run_ablation=True)
 
 
 if __name__ == '__main__':
