@@ -1,19 +1,39 @@
-# Tier 2 Re-run — Final Summary
+# สรุปผลการรันซ้ำ Tier 2 (4 กันยายน 2026)
 
-Everything below was produced after two code changes:
+> # ⚠️ เอกสารนี้ถูกแทนที่แล้ว
+>
+> **ตัวเลขทุกตัวในเอกสารนี้มาจากการรันเมื่อ 4 ก.ย. 2026 ซึ่งเกิดขึ้นก่อนการแก้ข้อบกพร่อง 5 อย่าง
+> อย่านำไปอ้างอิงในเอกสารหรือใน paper** ตัวเลขปัจจุบันอยู่ที่ [TIER2_BENCHMARK_SUMMARY.md](TIER2_BENCHMARK_SUMMARY.md)
+>
+> | # | ข้อบกพร่องที่แก้ไปหลังเอกสารนี้ | กระทบอะไร |
+> |---|---|---|
+> | 1 | baseline ชื่อ "Full-History Bootstrap" **ไม่มี bootstrap อยู่เลย** | คอลัมน์ Bootstrap ทุกตาราง |
+> | 2 | วัดหน่วยความจำด้วย `sys.getsizeof` คนละวิธีในแต่ละ method | **ตัวเลข KB ทุกตัว** รวมถึงข้ออ้าง 180×–130,000× |
+> | 3 | state leak แบบ $O(M)$ ใน `bootstrap_online` | ตัวเลขหน่วยความจำ |
+> | 4 | RNG ไม่ได้ seed | ทำซ้ำไม่ได้ (เอกสารนี้ระบุไว้เองในหัวข้อสุดท้าย) |
+> | 5 | ไม่มี protocol one-step-ahead ในตารางหลัก | detection และ ARL₁ |
+>
+> **ส่วนที่ยังใช้ได้:** การวินิจฉัยว่า label ของ Industrial Pump เป็นการสุ่ม (§"label เป็นการโยนเหรียญ"),
+> หลักการเรื่อง in-sample vs one-step-ahead, และข้อสังเกตเรื่องความกว้างของช่วง
+>
+> **ไฟล์ดิบที่เอกสารนี้อ้างถึงถูกย้ายไปแล้ว** → [`archive_2026-09-08/`](archive_2026-09-08/README.md)
+> **TEP ปัจจุบันใช้ $k$ = 599 ไม่ใช่ 600** ตามที่เอกสารนี้เขียน (ดูเหตุผลในหัวข้อ TEP ด้านล่าง)
 
-1. **Chunk alarm threshold** is now the scale-free rate rule `C = ceil(0.05 * k)`,
-   replacing the fixed `ooc_threshold_count = 3`. An optional per-dimension Phase I
-   binomial calibration is also available (`start_phase1()` / `calibrate_phase1()`).
-2. **Baselines now use the same per-feature chunk alarm rule as RBULT.** Previously
-   the baselines summed violations across all D features while RBULT evaluated each
-   feature separately — so at the same C the baselines faced a far looser condition.
+---
 
-Both changes apply identically to all four methods, so the comparison is now like-for-like.
+ทุกอย่างด้านล่างเกิดขึ้นหลังการแก้โค้ดสองจุด:
 
-## Resolved thresholds
+1. **เกณฑ์เตือนระดับ chunk** เปลี่ยนเป็นกฎอัตราที่ไม่ขึ้นกับสเกล `C = ceil(0.05 * k)`
+   แทนค่าคงที่ `ooc_threshold_count = 3` และมีการ calibrate แบบ binomial รายมิติใน Phase I
+   ให้เลือกใช้ได้ (`start_phase1()` / `calibrate_phase1()`)
+2. **baseline ใช้กฎเตือนรายฟีเจอร์แบบเดียวกับ RBULT แล้ว** เดิม baseline รวมจำนวนการละเมิด
+   ข้ามทุกมิติ ขณะที่ RBULT ประเมินแต่ละฟีเจอร์แยกกัน — ที่ $C$ เท่ากัน baseline จึงเจอเงื่อนไขที่หลวมกว่ามาก
 
-| Dataset | k | C = ceil(0.05k) |
+ทั้งสองข้อใช้กับทั้งสี่วิธีเหมือนกัน การเปรียบเทียบจึงเป็นแบบเดียวกันทั้งหมด
+
+## เกณฑ์ที่คำนวณได้
+
+| ชุดข้อมูล | $k$ | $C = \lceil 0.05k \rceil$ |
 |---|---:|---:|
 | AI4I 2020 | 100 | 5 |
 | Industrial Pump | 200 | 10 |
@@ -21,9 +41,11 @@ Both changes apply identically to all four methods, so the comparison is now lik
 | TEP Mode 1/3/4/5 | 500 | 25 |
 | MetroPT-3 | 1000 | 50 |
 
-## RBULT-SPC vs. the Bootstrap baseline (like-for-like)
+## RBULT-SPC เทียบ baseline Bootstrap (เงื่อนไขเดียวกัน)
 
-| Dataset | Coverage RBULT / Boot | Chunk FAR RBULT / Boot | ARL0 RBULT / Boot | RAM RBULT / Boot |
+> ⚠️ คอลัมน์ RAM ใช้ไม่ได้ (ข้อบกพร่อง 2 และ 3) · คอลัมน์ Bootstrap ใช้ไม่ได้ (ข้อบกพร่อง 1)
+
+| ชุดข้อมูล | Coverage RBULT / Boot | Chunk FAR RBULT / Boot | ARL₀ RBULT / Boot | RAM RBULT / Boot |
 |---|---|---|---|---|
 | AI4I 2020 | 98.40 / **98.81** | 66.67 / **0.00** | 0.50 / **6.00** | **0.52** / 413.78 KB |
 | MetroPT-3 | **98.90** / 98.76 | 25.24 / **8.23** | 2.95 / **11.06** | **0.70** / 90,932.70 KB |
@@ -34,52 +56,51 @@ Both changes apply identically to all four methods, so the comparison is now lik
 | TEP Mode 4 | 96.67 / **99.01** | 0.00 / 0.00 | 41.00 / 41.00 | **3.23** / 582.87 KB |
 | TEP Mode 5 | 97.79 / **99.05** | 11.36 / **0.00** | 6.50 / **44.00** | **3.23** / 582.87 KB |
 
-\* Industrial Pump has **zero** in-control chunks, so its Chunk FAR and ARL0 are
-undefined — the 0.00 values come from `max(1, in_control_chunks)` and the
-`float(in_control_chunks)` fallback, not from a measurement.
+\* Industrial Pump มี in-control chunk **เป็นศูนย์** ค่า Chunk FAR และ ARL₀ จึงไม่นิยาม —
+เลข 0.00 มาจาก `max(1, in_control_chunks)` และ fallback ของ `float(in_control_chunks)`
+ไม่ได้มาจากการวัด
 
-## What survived, and what did not
+## อะไรยังยืนอยู่ และอะไรไม่
 
-**Holds up — memory.** RBULT is 180x to 130,000x smaller than the full-history /
-sliding-window bootstrap, exactly O(D), reproduced identically on every run
-throughout this whole exercise: 0.52 / 0.70 / 0.98 / 3.23 KB at D = 5 / 7 / 10 / 34.
-This is the paper's strongest and most robust claim.
+**ยืนอยู่ — หน่วยความจำ** RBULT เล็กกว่า bootstrap แบบ full-history / sliding-window 180 ถึง 130,000 เท่า
+เป็น $O(D)$ พอดี และทำซ้ำได้ตรงกันทุกการรันตลอดการตรวจสอบนี้: 0.52 / 0.70 / 0.98 / 3.23 KB
+ที่ $D$ = 5 / 7 / 10 / 34 นี่คือข้ออ้างที่แข็งแรงและทนทานที่สุดของ paper
 
-**Holds up — coverage on low/medium-dimensional data.** RBULT beats the bootstrap
-baseline on MetroPT-3, Industrial Pump and Water Pump. Note this is marginal coverage measured
-against the final bounds; see the interval-width section below for what it costs.
+> 🔴 **ข้อนี้ไม่ยืนแล้ว** — ตัวเลข KB มาจาก `sys.getsizeof` ซึ่งวัดคนละปริมาณในแต่ละวิธี
+> ปัจจุบันใช้ **state cardinality** แทน และตัวเลขจริงคือ RBULT 343–5,336 ค่า
+> เทียบกับ full-history 50,000–10,618,636 ค่า (ประหยัด 13–2,316 เท่า ไม่ใช่ 130,000 เท่า)
 
-**Does not hold — coverage on TEP.** The sliding-window bootstrap reaches ~99.0% on
-all four modes; RBULT reaches 93.7–97.8%.
+**ยืนอยู่ — coverage บนข้อมูลมิติต่ำถึงปานกลาง** RBULT ชนะ baseline bootstrap บน
+MetroPT-3, Industrial Pump และ Water Pump — เป็น marginal coverage ที่วัดกับขอบสุดท้าย
+ดูหัวข้อความกว้างของช่วงว่าต้องแลกด้วยอะไร
 
-**Does not hold — chunk-level false alarm control.** The claim in
-`paper1_experiment_summary.md` that "baselines have Chunk FAR 92–100% while RBULT is
-0.00%" does not survive a like-for-like comparison. Under the shared per-feature rule
-the bootstrap baseline wins or ties on 6 of the 7 datasets where the metric is
-measurable; RBULT wins only on Water Pump (29.38% vs 32.59%).
+**ไม่ยืน — coverage บน TEP** sliding-window bootstrap ได้ ~99.0% ทั้งสี่โหมด
+ส่วน RBULT ได้ 93.7–97.8%
 
-> **Correction (see `spc_total_vs_perfeature_report.md`).** The Chunk FAR column above
-> must be read together with a detection count, which these tables do not carry. Under
-> the per-feature rule the sliding-window bootstrap **never raises a single alarm on any
-> TEP mode** — its 0.00% Chunk FAR, its ARL0 of 38/39/41/44 and its ARL1 of 1.00 all mean
-> "never fired", not "fired accurately". So it does not beat RBULT on TEP. On Mode 1
-> RBULT reaches 0.00% Chunk FAR *with 68.65% detection*, Shewhart 0.00% *with 79.92%*,
-> and the bootstrap 0.00% with nothing. The honest summary is that RBULT is competitive
-> with Shewhart on TEP Modes 1/4/5 and loses on Mode 3, not that the bootstrap dominates.
+**ไม่ยืน — การคุม false alarm ระดับ chunk** ข้ออ้างใน `paper1_experiment_summary.md` ที่ว่า
+"baseline มี Chunk FAR 92–100% ขณะที่ RBULT เป็น 0.00%" ไม่รอดจากการเทียบแบบเงื่อนไขเดียวกัน
+ภายใต้กฎรายฟีเจอร์ที่ใช้ร่วมกัน baseline bootstrap ชนะหรือเสมอใน 6 จาก 7 ชุดที่วัดได้
+RBULT ชนะเฉพาะ Water Pump (29.38% เทียบ 32.59%)
 
-**Does not hold — the TEP sensitivity claim.** The published "RBULT Chunk FAR = 0.00%
-at every threshold, ARL0 = 38.00" came from `exp_tep_sensitivity.py:56` reading
-`summary['sample_ooc_count']`, a key `update_chunk` never returned, so RBULT was
-scored as having zero violations in every chunk. (38.00 is exactly TEP Mode 1's
-in-control chunk count — what `_compute_arl0` returns when no alarm ever fires.) That
-key now exists; corrected, RBULT shows real threshold sensitivity:
-100% → 100% → 94.74% → 34.21% → 0.00% at C = 5/10/15/25/50.
+> **ข้อแก้ไข (ดู `spc_total_vs_perfeature_report.md`)** คอลัมน์ Chunk FAR ข้างบนต้องอ่านคู่กับ
+> จำนวนการตรวจจับ ซึ่งตารางเหล่านี้ไม่มี ภายใต้กฎรายฟีเจอร์ sliding-window bootstrap
+> **ไม่เคยเตือนแม้แต่ครั้งเดียวในทุกโหมดของ TEP** — Chunk FAR 0.00%, ARL₀ 38/39/41/44
+> และ ARL₁ 1.00 ทั้งหมดแปลว่า "ไม่เคยเตือน" ไม่ใช่ "เตือนได้แม่น" มันจึงไม่ได้ชนะ RBULT บน TEP
+> ที่ Mode 1 RBULT ได้ Chunk FAR 0.00% *พร้อม detection 68.65%*, Shewhart 0.00% *พร้อม 79.92%*
+> ส่วน bootstrap ได้ 0.00% โดยไม่ได้อะไรเลย สรุปตามตรงคือ RBULT สูสีกับ Shewhart
+> ที่ TEP Mode 1/4/5 และแพ้ที่ Mode 3 ไม่ใช่ว่า bootstrap เหนือกว่า
 
-**New — joint coverage.** The metric added to `compute_spc_metrics` shows marginal
-coverage is a much weaker statement than it appears. Six of eight datasets fall below
-the 95% Bonferroni target:
+**ไม่ยืน — ข้ออ้างเรื่อง sensitivity ของ TEP** ตัวเลขที่เผยแพร่ว่า "RBULT Chunk FAR = 0.00%
+ที่ทุกเกณฑ์ และ ARL₀ = 38.00" มาจาก `exp_tep_sensitivity.py:56` ที่อ่าน
+`summary['sample_ooc_count']` ซึ่งเป็นคีย์ที่ `update_chunk` ไม่เคยคืนมา RBULT จึงถูกนับว่า
+มีการละเมิดเป็นศูนย์ในทุก chunk (เลข 38.00 คือจำนวน in-control chunk ของ TEP Mode 1 พอดี —
+ค่าที่ `_compute_arl0` คืนเมื่อไม่เคยมีการเตือน) ตอนนี้คีย์นั้นมีแล้ว และเมื่อแก้ RBULT
+แสดงความไวต่อเกณฑ์จริง: 100% → 100% → 94.74% → 34.21% → 0.00% ที่ $C$ = 5/10/15/25/50
 
-| Dataset | D | Marginal | Joint |
+**ใหม่ — joint coverage** ตัววัดที่เพิ่มเข้า `compute_spc_metrics` แสดงว่า marginal coverage
+เป็นข้อความที่อ่อนกว่าที่เห็นมาก หกจากแปดชุดต่ำกว่าเป้า Bonferroni ที่ 95%
+
+| ชุดข้อมูล | $D$ | Marginal | Joint |
 |---|---:|---:|---:|
 | Water Pump | 10 | 99.95% | 99.55% |
 | Industrial Pump | 5 | 99.40% | 97.04% |
@@ -90,22 +111,21 @@ the 95% Bonferroni target:
 | TEP Mode 1 | 34 | 96.74% | 61.41% |
 | TEP Mode 3 | 34 | 93.73% | 24.97% |
 
-On TEP, RBULT flags 30–75% of observations as out-of-control on a joint basis. The
-per-dimension false alarm rate there is 15–43x the Bonferroni target, which is the
-root cause of both the joint-coverage collapse and the chunk-level behaviour.
+บน TEP นั้น RBULT ตีตราว่าอยู่นอกการควบคุม 30–75% ของการสังเกตในเชิง joint
+อัตราเตือนผิดรายมิติที่นั่นสูงกว่าเป้า Bonferroni 15–43 เท่า ซึ่งเป็นต้นเหตุของทั้ง
+การล่มของ joint coverage และพฤติกรรมระดับ chunk
 
-## TEP sensitivity study: per-feature semantics, now comparable to the main tables
+## การศึกษา sensitivity ของ TEP — เปลี่ยนเป็นความหมายรายฟีเจอร์ เทียบกับตารางหลักได้แล้ว
 
-`exp_tep_sensitivity.py` recorded violations summed across all D features while the
-benchmark scripts evaluate each feature separately, so the same threshold meant different
-things in the two places and their numbers could not be compared. It now records
-per-feature counts and flags a chunk when **any single feature** reaches the threshold.
+`exp_tep_sensitivity.py` เคยบันทึกการละเมิดแบบรวมข้ามทุกฟีเจอร์ ขณะที่สคริปต์ benchmark
+ประเมินแต่ละฟีเจอร์แยกกัน เกณฑ์เดียวกันจึงมีความหมายต่างกันในสองที่ และเทียบตัวเลขกันไม่ได้
+ตอนนี้บันทึกเป็นรายฟีเจอร์ และตีตรา chunk เมื่อ**ฟีเจอร์ใดฟีเจอร์หนึ่ง**ถึงเกณฑ์
 
-At the default C = ceil(0.05 * 600) = 30 it reproduces the main TEP Mode 1 table exactly —
-Chunk FAR 0.00%, ARL0 100.00, coverage 93.70% — so the study and the benchmark agree for
-the first time. Thresholds swept are 5 / 15 / 30 / 60 / 120, bracketing the default.
+ที่ค่า default $C = \lceil 0.05 \times 600 \rceil = 30$ มันสร้างตาราง TEP Mode 1 หลักได้ตรงเป๊ะ —
+Chunk FAR 0.00%, ARL₀ 100.00, coverage 93.70% — การศึกษากับ benchmark จึงตรงกันเป็นครั้งแรก
+เกณฑ์ที่กวาดคือ 5 / 15 / 30 / 60 / 120 ซึ่งคร่อมค่า default
 
-| C | Shewhart | EWMA | Sliding-Window | **RBULT-SPC** |
+| $C$ | Shewhart | EWMA | Sliding-Window | **RBULT-SPC** |
 |---:|---:|---:|---:|---:|
 | 5 | 74.00% | 100.00% | 100.00% | 100.00% |
 | 15 | 11.00% | 100.00% | 3.00% | 5.00% |
@@ -113,132 +133,133 @@ the first time. Thresholds swept are 5 / 15 / 30 / 60 / 120, bracketing the defa
 | 60 | 0.00% | 100.00% | 0.00% † | **0.00%** |
 | 120 | 0.00% | 96.00% | 0.00% † | **0.00%** |
 
-Chunk FAR; † the sliding-window bootstrap's ARL1 is NaN at these thresholds — it never
-raises an alarm at all, so its 0.00% is not a result.
+ตัวเลขคือ Chunk FAR · † ARL₁ ของ sliding-window bootstrap เป็น NaN ที่เกณฑ์เหล่านี้ —
+มันไม่เคยเตือนเลย ค่า 0.00% จึงไม่ใช่ผลลัพธ์
 
-Under the corrected semantics RBULT-SPC is no longer uniquely good: Shewhart also reaches
-0.00% by C = 60, and 1.00% at C = 30. RBULT reaches 0.00% at C = 30 while still detecting
-(ARL1 = 1.53, a real value rather than the NaN the bootstrap returns). EWMA remains pinned
-at ~100% throughout.
+ภายใต้ความหมายที่แก้แล้ว RBULT-SPC ไม่ได้ดีอยู่คนเดียวอีกต่อไป — Shewhart ก็ถึง 0.00%
+ที่ $C$ = 60 และได้ 1.00% ที่ $C$ = 30 ส่วน RBULT ถึง 0.00% ที่ $C$ = 30 โดยยังตรวจจับได้
+(ARL₁ = 1.53 ซึ่งเป็นค่าจริง ไม่ใช่ NaN อย่างที่ bootstrap คืนมา) EWMA ติดอยู่ที่ ~100% ตลอด
 
-## Undefined metrics now report NaN instead of a flattering zero
+## ตัววัดที่ไม่นิยามคืนค่า NaN แทนศูนย์ที่ดูดี
 
-Three fallbacks in the metric code returned a *good-looking number* where the quantity was
-undefined. All three are fixed, in the library and in all six experiment scripts.
+fallback สามจุดในโค้ดตัววัดเคยคืน*ตัวเลขที่ดูดี*ในที่ที่ปริมาณนั้นไม่นิยาม
+แก้แล้วทั้งสามจุด ทั้งในไลบรารีและในสคริปต์การทดลองทั้งหก
 
-| Situation | Old value | New value |
+| สถานการณ์ | ค่าเดิม | ค่าใหม่ |
 |---|---|---|
-| Chunk FAR with no in-control chunks (0/0) | `0.00` via `max(1, in_control_chunks)` | `NaN` |
-| ARL0 with no in-control chunks | `0.00` | `NaN` |
-| ARL1 when nothing was ever detected | `1.00` — identical to instant detection, the best possible score | `NaN`, plus a new `n_detected_episodes` field |
+| Chunk FAR เมื่อไม่มี in-control chunk (0/0) | `0.00` ผ่าน `max(1, in_control_chunks)` | `NaN` |
+| ARL₀ เมื่อไม่มี in-control chunk | `0.00` | `NaN` |
+| ARL₁ เมื่อไม่เคยตรวจจับได้เลย | `1.00` — เท่ากับการตรวจจับทันที ซึ่งเป็นคะแนนดีที่สุด | `NaN` พร้อมฟิลด์ใหม่ `n_detected_episodes` |
 
-ARL0 remains the in-control chunk count when no false alarm fires, since that is a genuine
-right-censored lower bound; a new `arl_0_censored` flag marks those cells.
+ARL₀ ยังคงเป็นจำนวน in-control chunk เมื่อไม่มีการเตือนผิด เพราะนั่นเป็นขอบล่างแบบ
+right-censored ที่แท้จริง และมีธง `arl_0_censored` กำกับช่องเหล่านั้น
 
-**What this exposed, now visible in the shipped result files rather than only in ad-hoc
-analysis:**
+**สิ่งที่เรื่องนี้เปิดเผย และตอนนี้เห็นได้ในไฟล์ผลลัพธ์จริง ไม่ใช่แค่ในการวิเคราะห์เฉพาะกิจ:**
 
-- **Industrial Pump** — all four methods report NaN for Chunk FAR, ARL0 and ARL1. The dataset
-  has zero in-control chunks, so the previous `0.00%` across the board was arithmetic, not
-  measurement, and read as flawless in-control behaviour.
-- **The sliding-window bootstrap baseline never detects anything on TEP.** `arl_1` is NaN on
-  all eight TEP runs (four modes, raw and differenced). Its published `ARL1 = 1.00` was the
-  fallback throughout. Combined with its 0.00% Chunk FAR and ARL0 of 100, the honest reading
-  is that this baseline simply never fires an alarm on TEP — it is not a strong competitor
-  there, and any comparison against it on chunk-level metrics is vacuous.
+- **Industrial Pump** — ทั้งสี่วิธีรายงาน NaN สำหรับ Chunk FAR, ARL₀ และ ARL₁ ชุดข้อมูลนี้
+  มี in-control chunk เป็นศูนย์ ค่า `0.00%` ที่เคยเห็นทั้งแถวจึงเป็นเลขคณิต ไม่ใช่การวัด
+  และอ่านดูเหมือนพฤติกรรม in-control ที่สมบูรณ์แบบ
+- **baseline sliding-window bootstrap ไม่เคยตรวจจับอะไรได้เลยบน TEP** `arl_1` เป็น NaN
+  ทั้งแปดการรันของ TEP (สี่โหมด ทั้งแบบดิบและแบบ diff) ค่า `ARL1 = 1.00` ที่เผยแพร่ไป
+  คือ fallback ตลอด เมื่อรวมกับ Chunk FAR 0.00% และ ARL₀ 100 การอ่านตามตรงคือ
+  baseline นี้ไม่เคยเตือนเลยบน TEP มันไม่ใช่คู่แข่งที่แข็งแรงที่นั่น และการเทียบกับมัน
+  ด้วยตัววัดระดับ chunk ไม่มีความหมาย
 
-### Industrial Pump: the label is a coin flip
+### Industrial Pump: label เป็นการโยนเหรียญ
 
-`Maintenance_Flag` carries no information. Three independent checks agree:
+`Maintenance_Flag` ไม่มีสารสนเทศอยู่เลย การตรวจสามแบบที่เป็นอิสระต่อกันให้ผลตรงกัน
 
-| Check | Result |
+| การตรวจ | ผล |
 |---|---|
-| AUC of each of the 6 variables predicting the flag | 0.4925 – 0.5050, **every p > 0.05** |
-| Flag rate per pump (5 pumps) | 48.6% – 50.6%, uniform |
-| Mean contiguous run length | **1.99 rows**, exactly the 1.99 implied by independent Bernoulli(0.4984) draws |
+| AUC ของตัวแปรทั้ง 6 ในการทำนาย flag | 0.4925 – 0.5050 โดย **ทุกค่า p > 0.05** |
+| อัตรา flag ต่อปั๊ม (5 ปั๊ม) | 48.6% – 50.6% สม่ำเสมอ |
+| ความยาวช่วงต่อเนื่องเฉลี่ย | **1.99 แถว** ซึ่งตรงกับ 1.99 ที่ได้จากการสุ่ม Bernoulli(0.4984) อิสระพอดี |
 
-No redefinition of the chunk label, grouping by `Pump_ID`, or threshold choice can recover a
-chunk-level metric from a random label. `exp_pump_benchmark.py` now runs a label-quality gate
-that prints this diagnosis at run time and renders the affected cells as `—` with an
-"UNDEFINED — no in-control chunks" caption, rather than leaving `nan%` beside a caption
-reading "Low Batch False Alarm Rate".
+ไม่มีการนิยาม label ของ chunk ใหม่ การจัดกลุ่มตาม `Pump_ID` หรือการเลือกเกณฑ์ใด
+ที่จะกู้ตัววัดระดับ chunk จาก label ที่สุ่มมาได้ `exp_pump_benchmark.py` จึงมีการตรวจคุณภาพ
+label ที่พิมพ์การวินิจฉัยนี้ตอนรัน และแสดงช่องที่ได้รับผลกระทบเป็น `—` พร้อมคำบรรยาย
+"UNDEFINED — no in-control chunks" แทนที่จะปล่อย `nan%` ไว้ข้างคำบรรยายว่า
+"Low Batch False Alarm Rate"
 
-Sample-level metrics — coverage, sample FAR, interval width, RAM, latency — do not depend on
-the label and remain valid. The dataset stays useful precisely because it is i.i.d.: it is the
-reference point where `width_ratio_local` equals 1.00, against which the inflated intervals on
-the autocorrelated streams are measured.
+ตัววัดระดับ sample — coverage, sample FAR, ความกว้างของช่วง, RAM, latency — ไม่ขึ้นกับ label
+และยังใช้ได้ ชุดข้อมูลนี้ยังมีประโยชน์เพราะมันเป็น i.i.d. พอดี มันคือจุดอ้างอิงที่
+`width_ratio_local` เท่ากับ 1.00 ซึ่งใช้วัดช่วงที่พองตัวบนสตรีมที่มี autocorrelation
 
-## TEP: chunk size aligned to the simulation run, and within-run differencing
+## TEP: จัดขนาด chunk ให้ตรงกับ simulation run และทำ differencing ภายใน run
 
-**Chunk size 500 -> 600.** The TEP arrays are (runs x 600 steps x 34 vars) flattened into one
-stream, so any k not dividing 600 makes every chunk straddle a run boundary — a discontinuity
-of the data layout, not of the process. Alignment also fixes the labels: with only 100 of
-~2,900 runs normal, and each normal run spanning 1.2 chunks of 500, normal runs were routinely
-labelled faulty by a neighbour sharing their chunk. **In-control chunks rise from 38-44 to 100
-in every mode**, so the Clopper-Pearson upper bound on an observed 0% Chunk FAR tightens from
-~9.25% to ~3.0%. C = ceil(0.05 * 600) = 30.
+> ⚠️ **ปัจจุบันใช้ $k$ = 599 ไม่ใช่ 600** — การตัดที่ 600 ทำให้ขอบ chunk เลื่อนไปชนขอบ run
+> เมื่อเปิด differencing เพราะแต่ละ run เสีย sample แรกไป (600 → 599)
+> กฎคือ `chunk_size = run_length - 1` เมื่อทำ differencing
 
-Coverage *fell* under the corrected chunking (Mode 1 96.74 -> 93.71, Mode 4 96.67 -> 90.64).
-The cause is not the run alignment itself: at fixed N and fixed data, the final interval width
-varies with k in a way that is **not monotonic** — on a 300-run subset of Mode 1, k = 100 / 150
-/ 300 / 600 / 1200 gives final widths of 62.98 / 31.22 / 34.32 / 36.10 / 45.37 and coverage
-98.17 / 96.64 / 97.53 / 93.59 / 95.14. Repeating each setting four times gives a spread of
-0.0 in width and 0.01 points in coverage, so this is a real property of the lazy expansion
-mechanism, not RNG noise. **The interval estimate is chunk-size dependent**, and that should
-be stated as a limitation: k is a free experimental parameter that moves the headline number.
+**ขนาด chunk 500 → 600** อาร์เรย์ของ TEP มีรูป (runs × 600 steps × 34 vars) ที่ถูกยืดเป็นสตรีมเดียว
+$k$ ใดที่ไม่หาร 600 ลงตัวจะทำให้ทุก chunk คร่อมขอบ run ซึ่งเป็นความไม่ต่อเนื่องของการจัดวางข้อมูล
+ไม่ใช่ของกระบวนการ การจัดให้ตรงยังแก้ label ด้วย: ในเมื่อมี run ปกติเพียง 100 จาก ~2,900
+และแต่ละ run ปกติกินพื้นที่ 1.2 chunk ของขนาด 500 run ปกติจึงถูกตีตราว่าผิดปกติเป็นประจำ
+เพราะเพื่อนบ้านที่ใช้ chunk ร่วมกัน **in-control chunk เพิ่มจาก 38–44 เป็น 100 ในทุกโหมด**
+ขอบบน Clopper-Pearson ของ Chunk FAR ที่สังเกตได้ 0% จึงแคบลงจาก ~9.25% เป็น ~3.0%
+และ $C = \lceil 0.05 \times 600 \rceil = 30$
 
-**Within-run differencing.** Differencing is applied inside each run and never across runs —
-the error that made AI4I's `Tool wear Rate` an artefact. Each run loses its first sample
-(600 -> 599). Applied to the dataframe so all four methods receive identical input;
-`RBULTControlChart(difference=True)` performs the same transform in streaming O(D) form
-(one scalar of state per feature) and is verified to reproduce `np.diff` exactly in both the
-continuous and the `new_sequence` mode.
+coverage *ลดลง* ภายใต้การแบ่ง chunk ที่แก้แล้ว (Mode 1 96.74 → 93.71, Mode 4 96.67 → 90.64)
+สาเหตุไม่ใช่การจัดแนว run เอง: ที่ $N$ คงที่และข้อมูลคงที่ ความกว้างสุดท้ายของช่วงแปรผันตาม $k$
+ในแบบที่**ไม่ monotonic** — บนชุดย่อย 300 run ของ Mode 1 ค่า $k$ = 100 / 150 / 300 / 600 / 1200
+ให้ความกว้างสุดท้าย 62.98 / 31.22 / 34.32 / 36.10 / 45.37 และ coverage
+98.17 / 96.64 / 97.53 / 93.59 / 95.14 การทำซ้ำแต่ละค่าสี่ครั้งให้การกระจาย 0.0 ในความกว้าง
+และ 0.01 จุดใน coverage จึงเป็นสมบัติจริงของกลไก lazy expansion ไม่ใช่สัญญาณรบกวนจาก RNG
+**ค่าประมาณของช่วงขึ้นกับขนาด chunk** และต้องระบุเป็นข้อจำกัด — $k$ เป็นพารามิเตอร์อิสระ
+ของการทดลองที่ขยับตัวเลขพาดหัวได้
 
-| Mode | Coverage raw -> diff | Joint raw -> diff | Chunk FAR raw -> diff | ARL0 raw -> diff | width_ratio_global |
+**differencing ภายใน run** ทำ differencing ภายในแต่ละ run และไม่เคยข้าม run —
+ซึ่งเป็นความผิดพลาดที่ทำให้ `Tool wear Rate` ของ AI4I กลายเป็นสิ่งปลอม แต่ละ run เสีย sample แรก
+(600 → 599) ทำกับ dataframe เพื่อให้ทั้งสี่วิธีได้รับ input เดียวกัน ส่วน
+`RBULTControlChart(difference=True)` ทำการแปลงเดียวกันในรูปแบบ streaming $O(D)$
+(หนึ่ง scalar ต่อฟีเจอร์) และตรวจแล้วว่าให้ผลตรงกับ `np.diff` เป๊ะทั้งในโหมดต่อเนื่องและโหมด `new_sequence`
+
+| Mode | Coverage ดิบ → diff | Joint ดิบ → diff | Chunk FAR ดิบ → diff | ARL₀ ดิบ → diff | width_ratio_global |
 |---|---|---|---|---|---|
-| 1 | 93.71 -> **98.13** | 48.83 -> **66.17** | 0.00 -> 0.00 | 100.0 -> 100.0 | 0.51 -> **0.85** |
-| 3 | 91.76 -> **97.20** | 17.79 -> **59.10** | **100.00 -> 0.00** | **0.00 -> 100.0** | 0.52 -> **0.78** |
-| 4 | 90.64 -> **96.09** | 50.61 -> **55.23** | 1.00 -> 0.00 | 49.5 -> **100.0** | 0.40 -> **0.65** |
-| 5 | 92.39 -> **97.37** | 45.15 -> **61.63** | **37.00 -> 0.00** | 1.7 -> **100.0** | 0.46 -> **0.73** |
+| 1 | 93.71 → **98.13** | 48.83 → **66.17** | 0.00 → 0.00 | 100.0 → 100.0 | 0.51 → **0.85** |
+| 3 | 91.76 → **97.20** | 17.79 → **59.10** | **100.00 → 0.00** | **0.00 → 100.0** | 0.52 → **0.78** |
+| 4 | 90.64 → **96.09** | 50.61 → **55.23** | 1.00 → 0.00 | 49.5 → **100.0** | 0.40 → **0.65** |
+| 5 | 92.39 → **97.37** | 45.15 → **61.63** | **37.00 → 0.00** | 1.7 → **100.0** | 0.46 → **0.73** |
 
-Every mode improves on every metric. **Mode 3 is transformed**: it had been the worst case
-throughout this exercise — Chunk FAR pinned at 100% for every threshold, joint coverage 17.8%,
-ARL0 zero — and differencing takes it to 0.00% Chunk FAR with 59.1% joint coverage. The
-earlier conclusion that Mode 3 "has no signal" was wrong twice over: the signal is there, it
-is simply distributed across dimensions (see `spc_total_vs_perfeature_report.md`) *and*
-masked by the level at which each run sits.
+ทุกโหมดดีขึ้นในทุกตัววัด **Mode 3 เปลี่ยนไปคนละเรื่อง** — มันเคยเป็นกรณีที่แย่ที่สุดตลอดการตรวจสอบนี้
+คือ Chunk FAR ติดอยู่ที่ 100% ทุกเกณฑ์ joint coverage 17.8% และ ARL₀ เป็นศูนย์ —
+และ differencing พามันไปที่ Chunk FAR 0.00% พร้อม joint coverage 59.1% ข้อสรุปเดิมที่ว่า
+Mode 3 "ไม่มีสัญญาณ" จึงผิดสองชั้น: สัญญาณมีอยู่ เพียงแต่มันกระจายข้ามมิติ
+(ดู `spc_total_vs_perfeature_report.md`) *และ* ถูกบังด้วยระดับที่แต่ละ run ตั้งอยู่
 
-Two secondary findings:
+> 🔴 **ผลการรันปัจจุบันขัดกับข้อนี้** — การทดลอง diff ablation เมื่อ 18–20 ก.ย. พบว่า
+> differencing **ฆ่า detection**: Water Pump 41.67% → 27.78% และ MetroPT-3 11.43% → **0.00%**
+> ตารางข้างบนไม่มีคอลัมน์ detection จึงมองไม่เห็นผลข้างเคียงนี้ ดู [TIER2_BENCHMARK_SUMMARY.md](TIER2_BENCHMARK_SUMMARY.md) §6
 
-- **The in-sample / prequential gap closes to zero** on all four modes (0.25-0.69 points ->
-  0.00). This independently confirms the mechanism identified earlier: the gap comes from
-  boundaries inflating to absorb non-stationarity, so removing the non-stationarity removes
-  the gap.
-- **`width_ratio_global` rises to 0.65-0.85** from 0.40-0.52 — the interval moves closer to
-  the empirical support instead of covering only half of it, which is what drove the
-  per-dimension FAR above the Bonferroni target on raw TEP.
+สองข้อค้นพบรอง:
 
-Against this, AUC of the per-feature violation statistic falls on Modes 1 and 4
-(0.849 -> 0.791, 0.863 -> 0.780): differencing discards level information, so a fault that
-holds a shifted level becomes a single spike at the transition. The sum-over-dimensions
-statistic is far less affected (0.863 -> 0.844, 0.870 -> 0.853). Both raw and differenced
-results are reported rather than replacing one with the other.
+- **ช่องว่างระหว่าง in-sample กับ prequential ปิดลงเหลือศูนย์** ทั้งสี่โหมด (0.25–0.69 จุด → 0.00)
+  ยืนยันกลไกที่ระบุไว้ก่อนหน้าอย่างเป็นอิสระ: ช่องว่างมาจากการที่ขอบพองตัวเพื่อดูดซับ
+  ความไม่นิ่ง ดังนั้นการกำจัดความไม่นิ่งจึงกำจัดช่องว่าง
+- **`width_ratio_global` เพิ่มเป็น 0.65–0.85** จาก 0.40–0.52 — ช่วงขยับเข้าใกล้ support
+  เชิงประจักษ์แทนที่จะครอบคลุมเพียงครึ่งเดียว ซึ่งเป็นสิ่งที่ดัน FAR รายมิติให้สูงกว่า
+  เป้า Bonferroni บน TEP แบบดิบ
 
-## One-step-ahead (prequential) coverage — reported alongside the in-sample figure
+ในทางกลับกัน AUC ของสถิติการละเมิดรายฟีเจอร์ลดลงที่ Mode 1 และ 4
+(0.849 → 0.791 และ 0.863 → 0.780): differencing ทิ้งสารสนเทศเรื่องระดับไป
+fault ที่คงระดับที่เลื่อนไปจึงกลายเป็นยอดแหลมเดียวที่จุดเปลี่ยน สถิติแบบรวมข้ามมิติ
+ได้รับผลกระทบน้อยกว่ามาก (0.863 → 0.844 และ 0.870 → 0.853) จึงรายงานทั้งผลดิบและผล diff
+แทนที่จะแทนที่อันหนึ่งด้วยอีกอันหนึ่ง
 
-`compute_spc_metrics()` scores coverage **in-sample**: it applies the FINAL limits
-retrospectively to the whole stream. Since RBULT limits only widen, the final interval is the
-widest the chart ever held, and early observations are judged by limits fitted to data that
-had not yet arrived. The per-chunk violation counts are in-sample too — a chunk widens the
-limits first, then is measured against the widened ones.
+## coverage แบบ one-step-ahead (prequential) — รายงานคู่กับตัวเลข in-sample
 
-A deployed control chart cannot work that way: limits must exist before the data they judge.
-`compute_prequential_metrics()` now scores every chunk against the limits carried in from
-chunks 1..m-1, before that chunk is allowed to update them (each dimension's first chunk is
-excluded from the denominator). Tier 1 has always reported both *In-Sample Adaptation* and
-*One-Step-Ahead Pre-Sequential*; Tier 2 now gives the same pair.
+`compute_spc_metrics()` ให้คะแนน coverage แบบ **in-sample** คือใช้ขอบสุดท้ายย้อนหลัง
+กับทั้งสตรีม ในเมื่อขอบของ RBULT ขยายอย่างเดียว ช่วงสุดท้ายจึงเป็นช่วงที่กว้างที่สุดที่ chart
+เคยถือไว้ และการสังเกตช่วงต้นถูกตัดสินด้วยขอบที่ fit จากข้อมูลที่ยังมาไม่ถึง จำนวนการละเมิด
+ต่อ chunk ก็เป็น in-sample เช่นกัน — chunk ขยายขอบก่อน แล้วจึงถูกวัดกับขอบที่ขยายแล้ว
 
-| Dataset | `width_ratio_local` | Coverage in-sample | **one-step-ahead** | gap | Joint in-sample | **joint one-step-ahead** | gap |
+control chart ที่ใช้งานจริงทำแบบนั้นไม่ได้: ขอบต้องมีอยู่ก่อนข้อมูลที่มันตัดสิน
+`compute_prequential_metrics()` จึงให้คะแนนทุก chunk กับขอบที่ยกมาจาก chunk 1..m−1
+ก่อนที่ chunk นั้นจะได้รับอนุญาตให้ปรับขอบ (chunk แรกของแต่ละมิติถูกตัดออกจากตัวส่วน)
+Tier 1 รายงานทั้ง *In-Sample Adaptation* และ *One-Step-Ahead Pre-Sequential* มาตลอด
+ตอนนี้ Tier 2 ให้คู่เดียวกันแล้ว
+
+| ชุดข้อมูล | `width_ratio_local` | Coverage in-sample | **one-step-ahead** | ช่องว่าง | Joint in-sample | **joint one-step-ahead** | ช่องว่าง |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Industrial Pump | **1.00** | 99.417% | 99.411% | **0.006** | 97.10% | 97.07% | **0.03** |
 | TEP Mode 3 | 1.77 | 93.705% | 93.525% | 0.180 | 25.17% | 24.42% | 0.76 |
@@ -249,35 +270,33 @@ excluded from the denominator). Tier 1 has always reported both *In-Sample Adapt
 | Water Pump | **8.51** | **99.955%** | 97.808% | 2.146 | **99.55%** | **87.68%** | **11.87** |
 | AI4I 2020 | 4.55 | 97.792% | 95.495% | 2.297 | 91.34% | 82.47% | 8.87 |
 
-**The gap is a direct function of how much the interval had to inflate.** Correlation between
-`width_ratio_local` and the marginal gap is **0.686**, and with the joint gap **0.782**.
-Industrial Pump, whose rows are i.i.d. and whose interval already matches local variation
-(ratio 1.00), loses **0.006 points** — the two protocols are indistinguishable there. Water
-Pump, whose interval is 8.5x wider than local variation, loses **11.87 points of joint
-coverage** (99.55% → 87.68%). The same mechanism drives both quantities: an interval that
-widens to absorb non-stationarity is one that was fitted using data the forecaster had not
-yet seen.
+**ช่องว่างเป็นฟังก์ชันโดยตรงของว่าช่วงต้องพองตัวมากแค่ไหน** สหสัมพันธ์ระหว่าง
+`width_ratio_local` กับช่องว่างของ marginal คือ **0.686** และกับช่องว่างของ joint คือ **0.782**
+Industrial Pump ซึ่งแถวเป็น i.i.d. และช่วงตรงกับความแปรผันเฉพาะที่อยู่แล้ว (อัตราส่วน 1.00)
+เสียไป **0.006 จุด** — สอง protocol แยกกันไม่ออกที่นั่น ส่วน Water Pump ซึ่งช่วงกว้างกว่า
+ความแปรผันเฉพาะที่ 8.5 เท่า เสีย joint coverage ไป **11.87 จุด** (99.55% → 87.68%)
+กลไกเดียวกันขับทั้งสองปริมาณ: ช่วงที่ขยายเพื่อดูดซับความไม่นิ่งคือช่วงที่ fit
+โดยใช้ข้อมูลที่ผู้พยากรณ์ยังไม่เห็น
 
-Validated on synthetic data before deployment: a stationary stream gives 99.22% in-sample
-against 99.21% prequential, while a drifting one gives 99.93% against **71.23%** — the gap
-appears only where there is drift to exploit, as theory requires.
+ตรวจบนข้อมูลสังเคราะห์ก่อนนำไปใช้: สตรีมที่นิ่งให้ 99.22% in-sample เทียบกับ 99.21% prequential
+ส่วนสตรีมที่มี drift ให้ 99.93% เทียบกับ **71.23%** — ช่องว่างปรากฏเฉพาะที่มี drift ให้ใช้ประโยชน์
+ตามที่ทฤษฎีกำหนด
 
-Both figures are now reported. The in-sample values remain valid for what they measure
-(how well the final interval covers the observed history); the prequential values are the
-ones that describe deployment behaviour.
+รายงานทั้งสองตัวเลข ค่า in-sample ยังใช้ได้สำหรับสิ่งที่มันวัด (ช่วงสุดท้ายครอบคลุมประวัติ
+ที่สังเกตได้ดีแค่ไหน) ส่วนค่า prequential คือตัวที่บรรยายพฤติกรรมตอนใช้งานจริง
 
-## Interval width — reported alongside coverage from this run onward
+## ความกว้างของช่วง — รายงานคู่กับ coverage ตั้งแต่การรันนี้เป็นต้นไป
 
-Coverage cannot be interpreted alone: a wide enough interval attains 100% coverage while
-carrying no information, and RBULT boundaries expand monotonically, so they inflate to absorb
-non-stationarity. Tier 1 always reported `Mean_Interval_Width` and `Sigma_L`/`Sigma_R`; Tier 2
-now does too, accumulated with Welford so the chart still holds only O(D) state (9 scalars
-per feature, independent of stream length).
+coverage ตีความลำพังไม่ได้: ช่วงที่กว้างพอจะได้ coverage 100% โดยไม่มีสารสนเทศเลย
+และขอบของ RBULT ขยายแบบ monotonic จึงพองตัวเพื่อดูดซับความไม่นิ่ง Tier 1 รายงาน
+`Mean_Interval_Width` และ `Sigma_L`/`Sigma_R` มาตลอด ตอนนี้ Tier 2 ก็ทำเช่นกัน
+โดยสะสมด้วย Welford เพื่อให้ chart ยังถือ state แบบ $O(D)$ (9 scalar ต่อฟีเจอร์
+ไม่ขึ้นกับความยาวสตรีม)
 
-| Dataset | Lag-1 AC | Coverage | Joint | **width_ratio_local** | width_ratio_global |
+| ชุดข้อมูล | Lag-1 AC | Coverage | Joint | **width_ratio_local** | width_ratio_global |
 |---|---:|---:|---:|---:|---:|
-| Water Pump | 0.998 | **99.95%** | 99.55% | **8.51** (max 19.4) | 1.11 |
-| TEP Mode 5 | 0.948 | 97.79% | 70.49% | **8.19** (max **157.6**) | 0.79 |
+| Water Pump | 0.998 | **99.95%** | 99.55% | **8.51** (สูงสุด 19.4) | 1.11 |
+| TEP Mode 5 | 0.948 | 97.79% | 70.49% | **8.19** (สูงสุด **157.6**) | 0.79 |
 | AI4I 2020 | — | 97.79% | 91.34% | 4.55 | 0.94 |
 | TEP Mode 4 | 0.948 | 96.66% | 65.26% | 2.67 | 0.74 |
 | TEP Mode 1 | 0.948 | 96.74% | 61.39% | 2.08 | 0.69 |
@@ -285,59 +304,68 @@ per feature, independent of stream length).
 | MetroPT-3 | 0.970 | 98.90% | 94.89% | 1.55 | 1.40 |
 | Industrial Pump | 0.001 | 99.40% | 97.04% | **1.00** | 1.01 |
 
-`width_ratio_local` is the final width divided by the mean within-chunk data range;
-`width_ratio_global` divides it by the stream's 0.5–99.5 percentile span.
+`width_ratio_local` คือความกว้างสุดท้ายหารด้วยพิสัยของข้อมูลภายใน chunk โดยเฉลี่ย
+ส่วน `width_ratio_global` หารด้วยช่วงเปอร์เซ็นไทล์ 0.5–99.5 ของสตรีม
 
-Two consequences:
+> ⚠️ ตัวหารทั้งสองแบบนี้ถูกแทนด้วย **width ratio ที่เทียบกับแถว in-control** ในการรันปัจจุบัน
 
-- **The best coverage carries the widest interval.** Water Pump's 99.955% comes with an
-  interval 8.5x wider than the data's own within-chunk variation (19x on one channel).
-  Industrial Pump, whose rows are i.i.d., sits at exactly 1.00. The ordering of
-  `width_ratio_local` follows autocorrelation, not estimator quality — and it is the same
-  reason detection collapses on those datasets (Water Pump AUC 0.402, median violations 0 in
-  both classes).
-- **On TEP the interval is narrower than the empirical support** (`width_ratio_global`
-  0.65–0.79), which is the direct cause of the per-dimension FAR running 15–43x above the
-  Bonferroni target and of the joint-coverage collapse to 25–70%.
+สองผลที่ตามมา:
 
-RBULT-SPC genuinely does not require stationary preprocessing, where Shewhart and EWMA
-mean-level models break (coverage 25–77%). But the coverage that follows is obtained partly
-by widening, so it must be reported with `width_ratio_local`. With `width_ratio_global` ~ 1
-off TEP, the defensible claim is an interval *equivalent* to a full-history percentile
-baseline at O(D) memory instead of O(N*D) — not a better interval.
+- **coverage ที่ดีที่สุดมาพร้อมช่วงที่กว้างที่สุด** ตัวเลข 99.955% ของ Water Pump
+  มาพร้อมช่วงที่กว้างกว่าความแปรผันภายใน chunk ของข้อมูลเอง 8.5 เท่า (19 เท่าในช่องหนึ่ง)
+  ส่วน Industrial Pump ซึ่งแถวเป็น i.i.d. อยู่ที่ 1.00 พอดี ลำดับของ `width_ratio_local`
+  ตามค่า autocorrelation ไม่ใช่ตามคุณภาพของตัวประมาณ — และเป็นเหตุผลเดียวกับที่
+  detection ล่มบนชุดเหล่านั้น (Water Pump AUC 0.402 มัธยฐานการละเมิดเป็น 0 ทั้งสองคลาส)
+- **บน TEP ช่วงแคบกว่า support เชิงประจักษ์** (`width_ratio_global` 0.65–0.79)
+  ซึ่งเป็นสาเหตุโดยตรงที่ FAR รายมิติวิ่งสูงกว่าเป้า Bonferroni 15–43 เท่า
+  และที่ joint coverage ล่มเหลือ 25–70%
 
-## Recommended framing
+RBULT-SPC ไม่ต้องการการแปลงให้นิ่งก่อนจริง ในที่ที่แบบจำลองระดับค่าเฉลี่ยของ Shewhart
+และ EWMA พัง (coverage 25–77%) แต่ coverage ที่ตามมาได้มาบางส่วนจากการขยายช่วง
+จึงต้องรายงานคู่กับ `width_ratio_local` เมื่อ `width_ratio_global` ≈ 1 นอก TEP
+ข้ออ้างที่ปกป้องได้คือช่วงที่ *เทียบเท่า* กับ baseline full-history percentile
+ที่หน่วยความจำ $O(D)$ แทน $O(N \cdot D)$ — ไม่ใช่ช่วงที่ดีกว่า
 
-The defensible claim is: **RBULT attains coverage comparable to a full-history
-bootstrap while using O(D) memory independent of N.** The false-alarm-superiority
-claim should be withdrawn.
+## กรอบการนำเสนอที่แนะนำ
 
-## Open issues not addressed
+ข้ออ้างที่ปกป้องได้คือ **RBULT ได้ coverage เทียบเท่ากับ full-history bootstrap
+ขณะที่ใช้หน่วยความจำ $O(D)$ ที่ไม่ขึ้นกับ $N$** ส่วนข้ออ้างเรื่องความเหนือกว่าด้าน
+false alarm ควรถอนออก
 
-- ~~`exp_tep_sensitivity.py` uses total-across-features semantics~~ **Fixed.** It now
-  records per-feature violation counts and flags a chunk when ANY single feature reaches
-  the threshold, matching `update_chunk` and the benchmark scripts. At the default
-  C = ceil(0.05 * 600) = 30 it now reproduces the main TEP Mode 1 table exactly
-  (Chunk FAR 0.00%, ARL0 100.00, coverage 93.70%), so the two are comparable for the
-  first time. Thresholds swept are 5 / 15 / 30 / 60 / 120, bracketing the default.
-- **`_compute_arl1` returns 1.0 when nothing is ever detected**, indistinguishable
-  from "detected immediately". Always read ARL1 alongside a detection count.
-- **ARL0 is censored when no false alarm fires** — it returns the in-control chunk
-  count (38.00, 41.00, 44.00 on TEP), a lower bound, not an estimate.
-- **Chunk FAR on TEP rests on 38–44 in-control chunks.** An observed 0/38 supports
-  only "below ~9% at 95% confidence" (Clopper-Pearson), not "= 0%".
-- **Label imbalance**: TEP is 98.9% OOC chunks, AI4I 94%, Industrial Pump 100%. These
-  are not SPC monitoring scenarios, where in-control data should dominate.
-- **The ~156,000x TEP memory claim** in `paper1_experiment_summary.md` rests on a
-  504,425.95 KB full-history baseline that `exp_tep_benchmark.py` no longer
-  implements — it now uses a sliding window (582.87 KB), giving ~180x.
-- **RNG is unseeded** (`np.random.choice` in `bootstrap_online.py:239`), so RBULT
-  varies run to run. Measured spread is +/-0.01 pp, harmless, but it prevents exact
-  reproduction.
+> 🔴 ข้อนี้ยังจริงในทิศทาง แต่ต้องแก้ตัวเลข — ดู [TIER2_BENCHMARK_SUMMARY.md](TIER2_BENCHMARK_SUMMARY.md) §8
+> ซึ่งพบเพิ่มว่า **detection แพ้ baseline percentile ในทุกชุดที่วัดได้**
+
+## ประเด็นที่ยังไม่ได้จัดการ
+
+- ~~`exp_tep_sensitivity.py` ใช้ความหมายแบบรวมข้ามฟีเจอร์~~ **แก้แล้ว** ตอนนี้บันทึก
+  จำนวนการละเมิดรายฟีเจอร์ และตีตรา chunk เมื่อฟีเจอร์ใดฟีเจอร์หนึ่งถึงเกณฑ์ ซึ่งตรงกับ
+  `update_chunk` และสคริปต์ benchmark ที่ค่า default $C = \lceil 0.05 \times 600 \rceil = 30$
+  มันสร้างตาราง TEP Mode 1 หลักได้ตรงเป๊ะ (Chunk FAR 0.00%, ARL₀ 100.00, coverage 93.70%)
+  ทั้งสองจึงเทียบกันได้เป็นครั้งแรก เกณฑ์ที่กวาดคือ 5 / 15 / 30 / 60 / 120
+- **`_compute_arl1` คืน 1.0 เมื่อไม่เคยตรวจจับได้เลย** ซึ่งแยกไม่ออกจาก "ตรวจจับได้ทันที"
+  ต้องอ่าน ARL₁ คู่กับจำนวนการตรวจจับเสมอ
+- **ARL₀ ถูก censor เมื่อไม่มีการเตือนผิด** — มันคืนจำนวน in-control chunk
+  (38.00, 41.00, 44.00 บน TEP) ซึ่งเป็นขอบล่าง ไม่ใช่ค่าประมาณ
+- **Chunk FAR บน TEP ตั้งอยู่บน in-control chunk เพียง 38–44 ตัว** ค่าที่สังเกตได้ 0/38
+  รองรับได้แค่ "ต่ำกว่า ~9% ที่ความเชื่อมั่น 95%" (Clopper-Pearson) ไม่ใช่ "= 0%"
+- **ความไม่สมดุลของ label**: TEP มี OOC chunk 98.9%, AI4I 94%, Industrial Pump 100%
+  ทั้งหมดนี้ไม่ใช่สถานการณ์การเฝ้าระวังแบบ SPC ที่ข้อมูล in-control ควรเป็นส่วนใหญ่
+- **ข้ออ้างหน่วยความจำ ~156,000 เท่าบน TEP** ใน `paper1_experiment_summary.md`
+  ตั้งอยู่บน baseline full-history ขนาด 504,425.95 KB ที่ `exp_tep_benchmark.py`
+  ไม่ได้ใช้แล้ว — ตอนนี้ใช้ sliding window (582.87 KB) ซึ่งให้ ~180 เท่า
+- **RNG ไม่ได้ seed** (`np.random.choice` ที่ `bootstrap_online.py:239`) RBULT จึงแปรผัน
+  ไปตามการรัน การกระจายที่วัดได้คือ ±0.01 pp ซึ่งไม่เป็นอันตราย แต่ทำให้ทำซ้ำเป๊ะไม่ได้
+
+  > ✅ **แก้แล้ว** — ปัจจุบันใช้ seed 99 และยืนยันการทำซ้ำได้แล้ว: การรัน AI4I ใหม่เมื่อ
+  > 21 ต.ค. ให้ผลตรงกันทุกบิตกับการรันเมื่อ 20 ก.ย. ต่างกันเฉพาะคอลัมน์ `total_time_sec`
 
 ---
-Raw numbers: `tier2_final_all_methods.csv`, plus the per-dataset
-`spc_*_benchmark_results.csv` and `spc_*_benchmark_comparison.md`.
-Earlier investigations: `spc_cthresh_sweep_report.md`, `spc_threshold_rules_report.md`,
-`spc_pct_threshold_report.md` — note these were produced before the baseline fix, so
-their baseline numbers use the old total-across-features rule.
+ตัวเลขดิบ: `tier2_final_all_methods.csv` พร้อมกับ `spc_*_benchmark_results.csv`
+และ `spc_*_benchmark_comparison.md` ของแต่ละชุด
+
+> ⚠️ **ไฟล์เหล่านี้ถูกย้ายไป [`archive_2026-09-08/`](archive_2026-09-08/README.md) แล้ว**
+> ไฟล์ปัจจุบันคือชุดที่ลงท้ายด้วย `_v2_` (ยกเว้น AI4I ที่คงชื่อเดิม)
+
+การตรวจสอบก่อนหน้า: `spc_cthresh_sweep_report.md`, `spc_threshold_rules_report.md`,
+`spc_pct_threshold_report.md` — ทั้งหมดนี้ผลิตขึ้นก่อนการแก้ baseline ตัวเลข baseline ของมัน
+จึงใช้กฎแบบรวมข้ามฟีเจอร์แบบเดิม
