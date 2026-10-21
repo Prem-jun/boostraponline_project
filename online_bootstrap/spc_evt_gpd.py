@@ -181,7 +181,13 @@ class _GPDState:
         Returns the UCL in the ORIGINAL (not mirrored) scale for the upper
         tail, or the mirrored-scale limit (positive) for the lower tail.
         """
-        p_tail = self.alpha_dim  # unconditional probability mass in one tail
+        # Unconditional probability mass in ONE tail. alpha_dim is the
+        # two-sided per-dimension budget, so each tail gets half of it --
+        # the same split RBULTControlChart uses for its P-square estimators
+        # (alpha_dim / 2 and 1 - alpha_dim / 2). Spending alpha_dim in each
+        # tail would put 2 * alpha_dim outside the limits and break the
+        # Bonferroni guarantee the correction exists to provide.
+        p_tail = self.alpha_dim / 2.0
 
         # zeta_u = P(X > u), estimated from the CUMULATIVE exceedance count.
         # Must not be len(exc): exc is a circular buffer capped at
