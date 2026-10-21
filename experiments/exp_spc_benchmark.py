@@ -235,6 +235,8 @@ def run_spc_benchmark(df: pd.DataFrame,
                       outlier_filter: bool = True,
                       ooc_threshold_count: Optional[int] = None,
                       boot_window: Optional[int] = None,
+                      percentile_window: Optional[int] = None,
+                      run_bootstrap: bool = True,
                       run_ablation: bool = False) -> dict:
     """Run the six-arm streaming SPC benchmark on one dataset.
 
@@ -266,6 +268,17 @@ def run_spc_benchmark(df: pd.DataFrame,
             resampling rather than a tuning mistake, and it is the constraint RBULT avoids
             by accumulating the z-quantile across chunks in a P-square estimator's five
             markers. Read the MetroPT-3 bootstrap column with that in mind.
+        percentile_window: Sliding window for the percentile baseline, or None for the
+            full history. TEP passes 2000, which is what its original script used -- a
+            deque(maxlen=2000) the file called a "Sliding-Window Bootstrap" though it never
+            resampled -- so the new numbers stay comparable with what was published for
+            those modes.
+        run_bootstrap: Include the genuine-resampling bootstrap arm. Off for TEP: at
+            D = 34, alpha_dim is 0.00147, so a window leaves W * alpha_dim / 2 points per
+            tail -- 1.47 at W = 2000, where the "quantile" is just the window's extreme.
+            Reaching fifty would need W near 68,000, which is not a bounded-memory
+            baseline any more. That a window cannot be both small and usable once D is
+            large is a result worth reporting, not a gap to fill with a broken arm.
         run_ablation: Include the RBULT arm with the Z-filter disabled. Off by default:
             it established on AI4I that the filter sets the interval width entirely
             (coverage becomes exactly 100% and the chart cannot alarm), and repeating it
@@ -540,8 +553,10 @@ def run_spc_benchmark(df: pd.DataFrame,
 
         for feat in features:
             history_buffer[feat].extend(chunk_df[feat].tolist())
+            if percentile_window is not None and len(history_buffer[feat]) > percentile_window:
+                del history_buffer[feat][:-percentile_window]
 
-        # Full-history percentile bounds per feature
+        # Percentile bounds per feature, over whatever history is retained
         for feat in features:
             hist_vals = np.array(history_buffer[feat])
             lcl, ucl = np.percentile(hist_vals, [0.5, 99.5])
@@ -566,7 +581,8 @@ def run_spc_benchmark(df: pd.DataFrame,
                    for feat in features}
 
     conv_metrics = {
-        'method': 'Baseline Full-History Percentile',
+        'method': ('Baseline Full-History Percentile' if percentile_window is None
+                   else f'Baseline Sliding-Window Percentile (W={percentile_window})'),
         'total_chunks': num_chunks,
         'total_samples': len(df),
         **_bound_metrics(raw_series, features, conv_bounds, ref_widths),
@@ -589,121 +605,122 @@ def run_spc_benchmark(df: pd.DataFrame,
         'total_time_sec': conv_total_time
     }
 
-    # ================================================================== #
-    # 5. Baseline Method: Conventional Bootstrap Percentile              #
-    #    (genuine resampling -- the method the paper's motivation names)  #
-    # ================================================================== #
-    #
-    # Baseline 3 above accumulates the full history and calls np.percentile once. That is
-    # a plain empirical percentile, not a bootstrap, even though every earlier revision of
-    # this script called it one. This method is the thing the name promised: B resamples
-    # drawn with replacement from the accumulated history, a percentile per resample, and
-    # the mean across resamples as the limit.
-    #
-    # It exists to make the comparison the paper's own motivation calls for -- "quality
-    # engineers rely on conventional bootstrap to estimate LCL/UCL non-parametrically" --
-    # and to show what that costs. Its RNG is a local Generator, so it does not disturb
-    # the global numpy state the RBULT run above depends on.
-    print(f"\n--- Running Baseline 4: Bootstrap (B={BOOT_B}, window={boot_window}) ---")
-    boot_rng = np.random.default_rng(BOOT_SEED)
-    # Separate stream for the one-step-ahead pre-pass, so drawing for it does not shift
-    # the sequence the main path consumes and silently change this baseline's results.
-    boot_rng_preq = np.random.default_rng(BOOT_SEED + 1)
-    start_time = time.perf_counter()
-    boot_history = []
-    boot_buffer = {feat: [] for feat in features}
-    boot_state_values = 0
-    boot_preq = {'covered': 0, 'total': 0, 'joint_covered': 0, 'joint_total': 0, 'w': {}, 'wn': 0}
+    if run_bootstrap:
+        # ================================================================== #
+        # 5. Baseline Method: Conventional Bootstrap Percentile              #
+        #    (genuine resampling -- the method the paper's motivation names)  #
+        # ================================================================== #
+        #
+        # Baseline 3 above accumulates the full history and calls np.percentile once. That is
+        # a plain empirical percentile, not a bootstrap, even though every earlier revision of
+        # this script called it one. This method is the thing the name promised: B resamples
+        # drawn with replacement from the accumulated history, a percentile per resample, and
+        # the mean across resamples as the limit.
+        #
+        # It exists to make the comparison the paper's own motivation calls for -- "quality
+        # engineers rely on conventional bootstrap to estimate LCL/UCL non-parametrically" --
+        # and to show what that costs. Its RNG is a local Generator, so it does not disturb
+        # the global numpy state the RBULT run above depends on.
+        print(f"\n--- Running Baseline 4: Bootstrap (B={BOOT_B}, window={boot_window}) ---")
+        boot_rng = np.random.default_rng(BOOT_SEED)
+        # Separate stream for the one-step-ahead pre-pass, so drawing for it does not shift
+        # the sequence the main path consumes and silently change this baseline's results.
+        boot_rng_preq = np.random.default_rng(BOOT_SEED + 1)
+        start_time = time.perf_counter()
+        boot_history = []
+        boot_buffer = {feat: [] for feat in features}
+        boot_state_values = 0
+        boot_preq = {'covered': 0, 'total': 0, 'joint_covered': 0, 'joint_total': 0, 'w': {}, 'wn': 0}
 
-    for i in range(num_chunks):
-        chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
-        t_start = time.perf_counter()
-        any_ooc = False
+        for i in range(num_chunks):
+            chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
+            t_start = time.perf_counter()
+            any_ooc = False
 
-        preq_ooc = None
-        if boot_buffer[features[0]]:
-            preq_ooc = False
-            joint_inb = None
+            preq_ooc = None
+            if boot_buffer[features[0]]:
+                preq_ooc = False
+                joint_inb = None
+                for feat in features:
+                    hv = np.asarray(boot_buffer[feat], dtype=float)
+                    bidx = boot_rng_preq.integers(0, hv.size, size=(BOOT_B, hv.size))
+                    blo, bhi = np.percentile(hv[bidx], [0.5, 99.5], axis=1)
+                    v = chunk_df[feat].values
+                    inb = (v >= blo.mean()) & (v <= bhi.mean())
+                    boot_preq['w'][feat] = boot_preq['w'].get(feat, 0.0) + float(bhi.mean() - blo.mean())
+                    boot_preq['covered'] += int(inb.sum())
+                    boot_preq['total'] += inb.size
+                    joint_inb = inb if joint_inb is None else (joint_inb & inb)
+                    if int(np.sum(~inb)) >= ooc_threshold_count:
+                        preq_ooc = True
+                boot_preq['joint_covered'] += int(joint_inb.sum())
+                boot_preq['joint_total'] += joint_inb.size
+                boot_preq['wn'] += 1
+
             for feat in features:
-                hv = np.asarray(boot_buffer[feat], dtype=float)
-                bidx = boot_rng_preq.integers(0, hv.size, size=(BOOT_B, hv.size))
-                blo, bhi = np.percentile(hv[bidx], [0.5, 99.5], axis=1)
-                v = chunk_df[feat].values
-                inb = (v >= blo.mean()) & (v <= bhi.mean())
-                boot_preq['w'][feat] = boot_preq['w'].get(feat, 0.0) + float(bhi.mean() - blo.mean())
-                boot_preq['covered'] += int(inb.sum())
-                boot_preq['total'] += inb.size
-                joint_inb = inb if joint_inb is None else (joint_inb & inb)
-                if int(np.sum(~inb)) >= ooc_threshold_count:
-                    preq_ooc = True
-            boot_preq['joint_covered'] += int(joint_inb.sum())
-            boot_preq['joint_total'] += joint_inb.size
-            boot_preq['wn'] += 1
+                boot_buffer[feat].extend(chunk_df[feat].tolist())
+                if boot_window is not None and len(boot_buffer[feat]) > boot_window:
+                    del boot_buffer[feat][:-boot_window]
 
+            for feat in features:
+                hist_vals = np.asarray(boot_buffer[feat], dtype=float)
+                n = hist_vals.size
+                # B resamples of size n, drawn with replacement -- the definition of the
+                # bootstrap, and the step baseline 3 skips entirely.
+                idx = boot_rng.integers(0, n, size=(BOOT_B, n))
+                lo_b, hi_b = np.percentile(hist_vals[idx], [0.5, 99.5], axis=1)
+                lcl, ucl = float(lo_b.mean()), float(hi_b.mean())
+
+                vals = chunk_df[feat].values
+                ooc_cnt = np.sum((vals < lcl) | (vals > ucl))
+                if ooc_cnt >= ooc_threshold_count:
+                    any_ooc = True
+
+            t_latency = (time.perf_counter() - t_start) * 1000.0
+            boot_history.append({'any_ooc': any_ooc, 'latency_ms': t_latency,
+                                 'preq_any_ooc': preq_ooc})
+
+            # Instrumentation, after the clock stops -- see the note in baseline 3. The
+            # transient B x n resample matrix is counted because it must be live at once,
+            # which is the cost the percentile baseline never pays.
+            boot_state_values = max(boot_state_values,
+                                    state_cardinality(boot_buffer) + BOOT_B * len(boot_buffer[features[0]]))
+
+        boot_total_time = time.perf_counter() - start_time
+        boot_fa = sum(1 for h, label in zip(boot_history, chunk_labels) if h['any_ooc'] and label == 0)
+        # Final limits from B resamples of the whole accumulated history, same pass as above.
+        boot_bounds = {}
         for feat in features:
-            boot_buffer[feat].extend(chunk_df[feat].tolist())
-            if boot_window is not None and len(boot_buffer[feat]) > boot_window:
-                del boot_buffer[feat][:-boot_window]
+            hv = np.asarray(boot_buffer[feat], dtype=float)
+            idx = boot_rng.integers(0, hv.size, size=(BOOT_B, hv.size))
+            lo_b, hi_b = np.percentile(hv[idx], [0.5, 99.5], axis=1)
+            boot_bounds[feat] = (float(lo_b.mean()), float(hi_b.mean()))
 
-        for feat in features:
-            hist_vals = np.asarray(boot_buffer[feat], dtype=float)
-            n = hist_vals.size
-            # B resamples of size n, drawn with replacement -- the definition of the
-            # bootstrap, and the step baseline 3 skips entirely.
-            idx = boot_rng.integers(0, n, size=(BOOT_B, n))
-            lo_b, hi_b = np.percentile(hist_vals[idx], [0.5, 99.5], axis=1)
-            lcl, ucl = float(lo_b.mean()), float(hi_b.mean())
-
-            vals = chunk_df[feat].values
-            ooc_cnt = np.sum((vals < lcl) | (vals > ucl))
-            if ooc_cnt >= ooc_threshold_count:
-                any_ooc = True
-
-        t_latency = (time.perf_counter() - t_start) * 1000.0
-        boot_history.append({'any_ooc': any_ooc, 'latency_ms': t_latency,
-                             'preq_any_ooc': preq_ooc})
-
-        # Instrumentation, after the clock stops -- see the note in baseline 3. The
-        # transient B x n resample matrix is counted because it must be live at once,
-        # which is the cost the percentile baseline never pays.
-        boot_state_values = max(boot_state_values,
-                                state_cardinality(boot_buffer) + BOOT_B * len(boot_buffer[features[0]]))
-
-    boot_total_time = time.perf_counter() - start_time
-    boot_fa = sum(1 for h, label in zip(boot_history, chunk_labels) if h['any_ooc'] and label == 0)
-    # Final limits from B resamples of the whole accumulated history, same pass as above.
-    boot_bounds = {}
-    for feat in features:
-        hv = np.asarray(boot_buffer[feat], dtype=float)
-        idx = boot_rng.integers(0, hv.size, size=(BOOT_B, hv.size))
-        lo_b, hi_b = np.percentile(hv[idx], [0.5, 99.5], axis=1)
-        boot_bounds[feat] = (float(lo_b.mean()), float(hi_b.mean()))
-
-    boot_metrics = {
-        'method': (f'Baseline Sliding-Window Bootstrap (W={boot_window}, B={BOOT_B})'
-                   if boot_window is not None else
-                   f'Baseline Full-History Bootstrap (B={BOOT_B})'),
-        'total_chunks': num_chunks,
-        'total_samples': len(df),
-        **_bound_metrics(raw_series, features, boot_bounds, ref_widths),
-        'detection_pct': _detection_rate(boot_history, chunk_labels),
-        **_preq_rates(boot_history, chunk_labels),
-        **_preq_arls(boot_history, chunk_labels),
-        'preq_coverage_pct': boot_preq['covered'] / max(1, boot_preq['total']) * 100.0,
-        'preq_joint_coverage_pct': boot_preq['joint_covered'] / max(1, boot_preq['joint_total']) * 100.0,
-        'preq_width_ratio': _width_ratio(
-            {f: boot_preq['w'][f] / max(1, boot_preq['wn']) for f in boot_preq['w']},
-            ref_widths, features),
-        'state_values': boot_state_values,
-        'state_kb_c': boot_state_values * 8 / 1024.0,
-        'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
-        'ooc_chunk_rate': sum(1 for h in boot_history if h['any_ooc']) / num_chunks,
-        'false_alarm_rate': (boot_fa / in_control_chunks
-                             if in_control_chunks > 0 else float('nan')),
-        'arl_0': _compute_arl0(boot_history, chunk_labels, in_control_chunks),
-        'arl_1': _compute_arl1(boot_history, chunk_labels),
-        'total_time_sec': boot_total_time
-    }
+        boot_metrics = {
+            'method': (f'Baseline Sliding-Window Bootstrap (W={boot_window}, B={BOOT_B})'
+                       if boot_window is not None else
+                       f'Baseline Full-History Bootstrap (B={BOOT_B})'),
+            'total_chunks': num_chunks,
+            'total_samples': len(df),
+            **_bound_metrics(raw_series, features, boot_bounds, ref_widths),
+            'detection_pct': _detection_rate(boot_history, chunk_labels),
+            **_preq_rates(boot_history, chunk_labels),
+            **_preq_arls(boot_history, chunk_labels),
+            'preq_coverage_pct': boot_preq['covered'] / max(1, boot_preq['total']) * 100.0,
+            'preq_joint_coverage_pct': boot_preq['joint_covered'] / max(1, boot_preq['joint_total']) * 100.0,
+            'preq_width_ratio': _width_ratio(
+                {f: boot_preq['w'][f] / max(1, boot_preq['wn']) for f in boot_preq['w']},
+                ref_widths, features),
+            'state_values': boot_state_values,
+            'state_kb_c': boot_state_values * 8 / 1024.0,
+            'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
+            'ooc_chunk_rate': sum(1 for h in boot_history if h['any_ooc']) / num_chunks,
+            'false_alarm_rate': (boot_fa / in_control_chunks
+                                 if in_control_chunks > 0 else float('nan')),
+            'arl_0': _compute_arl0(boot_history, chunk_labels, in_control_chunks),
+            'arl_1': _compute_arl1(boot_history, chunk_labels),
+            'total_time_sec': boot_total_time
+        }
 
     # ================================================================== #
     # 5. Benchmark Summary Display & Export                              #
@@ -712,7 +729,9 @@ def run_spc_benchmark(df: pd.DataFrame,
     for m in (shewhart_metrics, ewma_metrics):
         m['preq_width_ratio'] = _width_ratio(m.pop('_preq_widths'), ref_widths, features)
 
-    all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics, boot_metrics]
+    all_metrics = [shewhart_metrics, ewma_metrics, conv_metrics]
+    if run_bootstrap:
+        all_metrics.append(boot_metrics)
     if run_ablation:
         all_metrics.append(nofilt_metrics)
     all_metrics.append(rbult_metrics)
@@ -752,6 +771,7 @@ def run_spc_benchmark(df: pd.DataFrame,
         'Baseline Shewhart Chart': 'Shewhart',
         'Baseline EWMA Chart': 'EWMA',
         'Baseline Full-History Percentile': 'Full-Hist Pctile',
+        f'Baseline Sliding-Window Percentile (W={percentile_window})': f'Pctile W={percentile_window}',
         f'Baseline Sliding-Window Bootstrap (W={boot_window}, B={BOOT_B})': f'Boot W={boot_window}',
         f'Baseline Full-History Bootstrap (B={BOOT_B})': f'Boot full-hist',
         'Ablation RBULT (no Z-filter)': 'RBULT no-filter',
