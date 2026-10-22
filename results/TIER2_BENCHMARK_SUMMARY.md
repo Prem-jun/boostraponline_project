@@ -36,7 +36,10 @@ $\alpha_{\text{sys}}$ = 0.05 ทุกชุด · Bonferroni $\alpha_{\text{dim
 
 ---
 
-## 2. ผลรวม — RBULT เทียบ baseline ที่ดีที่สุดของแต่ละชุด
+## 2. RBULT รายชุด เรียงตาม $D$
+
+**ตารางนี้เป็นตัวเลขของ RBULT อย่างเดียว ไม่มี baseline** — เรียงตาม $D$ เพื่อให้เห็นแนวโน้มเดียว
+การเปรียบเทียบกับ Shewhart · EWMA · Percentile · Bootstrap อยู่ที่ [§2.5](#25-ผลเต็มทุก-arm-ทุกชุด)
 
 | ชุด | $D$ | **width ratio** | **detection %** | chunk FAR % | joint cov % | **state values** |
 |---|---:|---:|---:|---:|---:|---:|
