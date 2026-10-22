@@ -17,8 +17,9 @@ Each chunk judged against the limits in force **before it arrived**, which is wh
 | **Chunk-level FAR (%)** | 0.00 | 100.00 | 0.00 | 0.00 | Over 100 in-control chunks only, so it carries little weight on this dataset. |
 | **ARL0** | 100.00 | 0.00 | 100.00 | 100.00 | Right-censored at the observation window when no false alarm occurs. |
 | **ARL1** | 1.68 | 1.00 | 1.94 | 19.69 | NaN when nothing was ever detected. Not ARL0-matched across methods, so it does not support a speed claim on its own. |
-| **State values retained** | 68 | 102 | 68000 | 4146 | Numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent, and identical under both protocols. |
-| **State KB (count x 8 B)** | 0.53 | 0.80 | 531.25 | 32.39 | The same count at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured. |
+| **State values retained (peak)** | 68 | 102 | 68000 | 4887 | Largest number of numeric values held at any point in the stream, excluding config constants and evaluation bookkeeping. Peak rather than final, because provisioning memory for anything less than the peak is an out-of-memory error. Implementation-independent, and identical under both protocols. |
+| **State values mean +/- sd** | 68 +/- 0 | 102 +/- 0 | 67,972 +/- 1,027 | 4,159 +/- 50 | The same count averaged over chunks. Read it BESIDE the peak, never instead of it: a bounded method sits close to its peak, while a method whose state grows with the stream averages about half of it and keeps changing with stream length. Not a memory figure on its own. |
+| **State KB (peak x 8 B)** | 0.53 | 0.80 | 531.25 | 38.18 | The peak at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured. |
 
 ---
 

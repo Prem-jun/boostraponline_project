@@ -130,6 +130,37 @@ def _bound_metrics(series: dict, features: list, bounds: dict,
     return out
 
 
+def _state_stats(traj: list) -> dict:
+    """Summarise a per-chunk state-size trajectory.
+
+    `state_values` is the PEAK, not the final snapshot. Peak is what a memory
+    claim has to quote: provisioning for the average and then hitting the peak
+    is an out-of-memory error. It also makes every arm comparable -- the
+    unbounded baselines were already reporting a running max while the charts
+    reported whatever they happened to hold at the last chunk.
+
+    The mean and sd come with it because the peak alone cannot tell a bounded
+    method from an unbounded one. On AI4I, RBULT reads 377 +/- ... against a
+    peak of 438 -- 16% apart -- while the percentile baseline reads 25,250
+    against 50,000, a factor of two, which is the signature of a quantity
+    growing linearly with the stream. The mean must never be quoted on its
+    own: for an unbounded method it is roughly half the peak and it keeps
+    changing with stream length, so it describes where measurement stopped
+    rather than the method.
+    """
+    if not traj:
+        return {'state_values': 0, 'state_values_mean': float('nan'),
+                'state_values_sd': float('nan'), 'state_kb_c': 0.0}
+    a = np.asarray(traj, dtype=float)
+    peak = int(a.max())
+    return {
+        'state_values': peak,
+        'state_values_mean': float(a.mean()),
+        'state_values_sd': float(a.std()),
+        'state_kb_c': peak * 8 / 1024.0,
+    }
+
+
 def _preq_rates(history: list, labels: list) -> dict:
     """Detection and chunk false-alarm rate under the one-step-ahead protocol.
 
@@ -327,12 +358,20 @@ def run_spc_benchmark(df: pd.DataFrame,
         seed=RBULT_SEED
     )
 
+    rbult_traj = []
+    rbult_instr = 0.0
     start_time = time.perf_counter()
     for i in range(num_chunks):
         chunk_df = df.iloc[i * chunk_size : (i + 1) * chunk_size]
         rbult_chart.update_chunk(chunk_df, ooc_threshold_count=ooc_threshold_count)
+        # Instrumentation: state_cardinality walks the engine, which is our
+        # measurement cost rather than the method's work, so its time is
+        # accumulated and subtracted from the total below.
+        _t = time.perf_counter()
+        rbult_traj.append(rbult_chart.state_cardinality())
+        rbult_instr += time.perf_counter() - _t
 
-    rbult_total_time = time.perf_counter() - start_time
+    rbult_total_time = time.perf_counter() - start_time - rbult_instr
     rbult_metrics = rbult_chart.compute_spc_metrics(true_labels=chunk_labels, sample_df=df)
     rbult_metrics['total_time_sec'] = rbult_total_time
     _rb = rbult_chart.get_control_limits()
@@ -345,8 +384,7 @@ def run_spc_benchmark(df: pd.DataFrame,
     rbult_metrics['preq_joint_coverage_pct'] = rbult_metrics.get('prequential_joint_coverage_pct')
     rbult_metrics['preq_width_ratio'] = _width_ratio(
         rbult_metrics.get('prequential_width_per_feature', {}), ref_widths, features)
-    rbult_metrics['state_values'] = rbult_chart.state_cardinality()
-    rbult_metrics['state_kb_c'] = rbult_chart.state_bytes_kb()
+    rbult_metrics.update(_state_stats(rbult_traj))
     rbult_metrics['method'] = 'Proposed RBULT-SPC'
 
     if run_ablation:
@@ -367,11 +405,16 @@ def run_spc_benchmark(df: pd.DataFrame,
             fwer_correction='bonferroni',
             seed=RBULT_SEED
         )
+        nofilt_traj = []
+        nofilt_instr = 0.0
         start_time = time.perf_counter()
         for i in range(num_chunks):
             nofilt_chart.update_chunk(df.iloc[i * chunk_size : (i + 1) * chunk_size],
                                       ooc_threshold_count=ooc_threshold_count)
-        nofilt_total_time = time.perf_counter() - start_time
+            _t = time.perf_counter()
+            nofilt_traj.append(nofilt_chart.state_cardinality())
+            nofilt_instr += time.perf_counter() - _t
+        nofilt_total_time = time.perf_counter() - start_time - nofilt_instr
         nofilt_metrics = nofilt_chart.compute_spc_metrics(true_labels=chunk_labels, sample_df=df)
         _nf = nofilt_chart.get_control_limits()
         nofilt_metrics.update(_bound_metrics(raw_series, features,
@@ -383,8 +426,7 @@ def run_spc_benchmark(df: pd.DataFrame,
         nofilt_metrics['preq_joint_coverage_pct'] = nofilt_metrics.get('prequential_joint_coverage_pct')
         nofilt_metrics['preq_width_ratio'] = _width_ratio(
             nofilt_metrics.get('prequential_width_per_feature', {}), ref_widths, features)
-        nofilt_metrics['state_values'] = nofilt_chart.state_cardinality()
-        nofilt_metrics['state_kb_c'] = nofilt_chart.state_bytes_kb()
+        nofilt_metrics.update(_state_stats(nofilt_traj))
         nofilt_metrics['total_time_sec'] = nofilt_total_time
         nofilt_metrics['method'] = 'Ablation RBULT (no Z-filter)'
 
@@ -432,8 +474,10 @@ def run_spc_benchmark(df: pd.DataFrame,
         **_preq_rates([dict(h, preq_any_ooc=h['any_ooc']) for h in shewhart_history], chunk_labels),
         **_preq_arls([dict(h, preq_any_ooc=h['any_ooc']) for h in shewhart_history], chunk_labels),
         **_fixed_limit_preq(raw_series, features, shewhart_bounds, chunk_size),
-        'state_values': state_cardinality(shewhart_bounds),
-        'state_kb_c': state_bytes_kb(shewhart_bounds),
+        # Limits are fitted once in Phase I and never change, so the trajectory
+        # is constant and peak = mean. Expressed through the same helper so
+        # every arm reports the same three columns.
+        **_state_stats([state_cardinality(shewhart_bounds)] * num_chunks),
         'total_ooc_chunks': sum(1 for h in shewhart_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in shewhart_history if h['any_ooc']) / num_chunks,
         'false_alarm_rate': (shewhart_fa / in_control_chunks
@@ -501,8 +545,9 @@ def run_spc_benchmark(df: pd.DataFrame,
         **_preq_rates([dict(h, preq_any_ooc=h['any_ooc']) for h in ewma_history], chunk_labels),
         **_preq_arls([dict(h, preq_any_ooc=h['any_ooc']) for h in ewma_history], chunk_labels),
         **_fixed_limit_preq(ewma_series, features, ewma_bounds, chunk_size),
-        'state_values': state_cardinality(ewma_bounds) + state_cardinality(ewma_stats),
-        'state_kb_c': state_bytes_kb(ewma_bounds) + state_bytes_kb(ewma_stats),
+        # Fixed Phase I limits plus the running EWMA statistic: constant size.
+        **_state_stats([state_cardinality(ewma_bounds)
+                        + state_cardinality(ewma_stats)] * num_chunks),
         'total_ooc_chunks': sum(1 for h in ewma_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in ewma_history if h['any_ooc']) / num_chunks,
         'false_alarm_rate': (ewma_fa / in_control_chunks
@@ -519,7 +564,8 @@ def run_spc_benchmark(df: pd.DataFrame,
     start_time = time.perf_counter()
     conv_history = []
     history_buffer = {feat: [] for feat in features}
-    conv_state_values = 0
+    conv_traj = []
+    conv_instr = 0.0
     conv_preq = {'covered': 0, 'total': 0, 'joint_covered': 0, 'joint_total': 0, 'w': {}, 'wn': 0}
 
     # Process chunks with full accumulated history
@@ -569,11 +615,16 @@ def run_spc_benchmark(df: pd.DataFrame,
         conv_history.append({'any_ooc': any_ooc, 'latency_ms': t_latency,
                              'preq_any_ooc': preq_ooc})
 
-        # Instrumentation, deliberately after the clock stops: state_cardinality walks the
-        # whole buffer, which is our measurement cost and not the method's work.
-        conv_state_values = max(conv_state_values, state_cardinality(history_buffer))
+        # Instrumentation. state_cardinality on a list of floats returns its
+        # length, so the count is taken analytically in O(D) instead of walking
+        # millions of elements every chunk -- the walk made this arm's reported
+        # runtime mostly measurement (1,279 s on MetroPT-3). Its own cost is
+        # still timed and subtracted below.
+        _t = time.perf_counter()
+        conv_traj.append(sum(len(history_buffer[f]) for f in features))
+        conv_instr += time.perf_counter() - _t
 
-    conv_total_time = time.perf_counter() - start_time
+    conv_total_time = time.perf_counter() - start_time - conv_instr
     conv_fa = sum(1 for h, label in zip(conv_history, chunk_labels) if h['any_ooc'] and label == 0)
     # Final limits, i.e. those fitted on the whole accumulated history, so the pass matches
     # the one applied to every other method.
@@ -594,8 +645,7 @@ def run_spc_benchmark(df: pd.DataFrame,
         'preq_width_ratio': _width_ratio(
             {f: conv_preq['w'][f] / max(1, conv_preq['wn']) for f in conv_preq['w']},
             ref_widths, features),
-        'state_values': conv_state_values,
-        'state_kb_c': conv_state_values * 8 / 1024.0,
+        **_state_stats(conv_traj),
         'total_ooc_chunks': sum(1 for h in conv_history if h['any_ooc']),
         'ooc_chunk_rate': sum(1 for h in conv_history if h['any_ooc']) / num_chunks,
         'false_alarm_rate': (conv_fa / in_control_chunks
@@ -629,7 +679,8 @@ def run_spc_benchmark(df: pd.DataFrame,
         start_time = time.perf_counter()
         boot_history = []
         boot_buffer = {feat: [] for feat in features}
-        boot_state_values = 0
+        boot_traj = []
+        boot_instr = 0.0
         boot_preq = {'covered': 0, 'total': 0, 'joint_covered': 0, 'joint_total': 0, 'w': {}, 'wn': 0}
 
         for i in range(num_chunks):
@@ -680,13 +731,15 @@ def run_spc_benchmark(df: pd.DataFrame,
             boot_history.append({'any_ooc': any_ooc, 'latency_ms': t_latency,
                                  'preq_any_ooc': preq_ooc})
 
-            # Instrumentation, after the clock stops -- see the note in baseline 3. The
-            # transient B x n resample matrix is counted because it must be live at once,
-            # which is the cost the percentile baseline never pays.
-            boot_state_values = max(boot_state_values,
-                                    state_cardinality(boot_buffer) + BOOT_B * len(boot_buffer[features[0]]))
+            # Instrumentation -- see the note in baseline 3. The transient B x n
+            # resample matrix is counted because it must be live at once, which
+            # is the cost the percentile baseline never pays.
+            _t = time.perf_counter()
+            boot_traj.append(sum(len(boot_buffer[f]) for f in features)
+                             + BOOT_B * len(boot_buffer[features[0]]))
+            boot_instr += time.perf_counter() - _t
 
-        boot_total_time = time.perf_counter() - start_time
+        boot_total_time = time.perf_counter() - start_time - boot_instr
         boot_fa = sum(1 for h, label in zip(boot_history, chunk_labels) if h['any_ooc'] and label == 0)
         # Final limits from B resamples of the whole accumulated history, same pass as above.
         boot_bounds = {}
@@ -711,8 +764,7 @@ def run_spc_benchmark(df: pd.DataFrame,
             'preq_width_ratio': _width_ratio(
                 {f: boot_preq['w'][f] / max(1, boot_preq['wn']) for f in boot_preq['w']},
                 ref_widths, features),
-            'state_values': boot_state_values,
-            'state_kb_c': boot_state_values * 8 / 1024.0,
+            **_state_stats(boot_traj),
             'total_ooc_chunks': sum(1 for h in boot_history if h['any_ooc']),
             'ooc_chunk_rate': sum(1 for h in boot_history if h['any_ooc']) / num_chunks,
             'false_alarm_rate': (boot_fa / in_control_chunks
@@ -736,6 +788,13 @@ def run_spc_benchmark(df: pd.DataFrame,
         all_metrics.append(nofilt_metrics)
     all_metrics.append(rbult_metrics)
 
+    # Display string for the mean +/- sd row, built once so both the console
+    # table and the markdown file can read it like any other metric.
+    for _m in all_metrics:
+        _mu, _sd = _m.get('state_values_mean'), _m.get('state_values_sd')
+        _m['_state_mean_sd'] = ('--' if _mu is None or _mu != _mu
+                                else f"{_mu:,.0f} +/- {_sd:,.0f}")
+
     # Rows are (label, key, format). Built by iterating over all_metrics rather than
     # naming each method, so adding or removing a baseline needs no edit here.
     # Two tables, not one interleaved block. Each protocol is internally consistent and a
@@ -752,8 +811,9 @@ def run_spc_benchmark(df: pd.DataFrame,
         ('ARL1',                         'preq_arl_1',              '{:.2f}'),
     ]
     STATE_ROWS = [
-        ('State values retained',        'state_values',            '{:.0f}'),
-        ('State KB (count x 8 B)',       'state_kb_c',              '{:.2f}'),
+        ('State values retained (peak)', 'state_values',            '{:.0f}'),
+        ('State values mean +/- sd',     '_state_mean_sd',          '{}'),
+        ('State KB (peak x 8 B)',        'state_kb_c',              '{:.2f}'),
     ]
     INSAMPLE_ROWS = [
         ('Coverage (%)',                 'overall_coverage_pct',    '{:.2f}'),
@@ -825,8 +885,9 @@ def run_spc_benchmark(df: pd.DataFrame,
         'Chunk-level FAR (%)': f'Over {in_control_chunks} in-control chunks only, so it carries little weight on this dataset.',
         'ARL0': 'Right-censored at the observation window when no false alarm occurs.',
         'ARL1': 'NaN when nothing was ever detected. Not ARL0-matched across methods, so it does not support a speed claim on its own.',
-        'State values retained': 'Numeric values retained, excluding config constants and evaluation bookkeeping. Implementation-independent, and identical under both protocols.',
-        'State KB (count x 8 B)': 'The same count at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured.',
+        'State values retained (peak)': 'Largest number of numeric values held at any point in the stream, excluding config constants and evaluation bookkeeping. Peak rather than final, because provisioning memory for anything less than the peak is an out-of-memory error. Implementation-independent, and identical under both protocols.',
+        'State values mean +/- sd': 'The same count averaged over chunks. Read it BESIDE the peak, never instead of it: a bounded method sits close to its peak, while a method whose state grows with the stream averages about half of it and keeps changing with stream length. Not a memory figure on its own.',
+        'State KB (peak x 8 B)': 'The peak at float64 width -- what a C implementation would hold, without CPython overhead. Derived, not measured.',
     }
 
     hdr = " | ".join(m['method'] for m in all_metrics)
