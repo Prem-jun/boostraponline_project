@@ -1,0 +1,117 @@
+{
+ "args": {
+  "dist": "t4",
+  "phi": 0.0,
+  "alpha": 0.001,
+  "reps_stat": 40,
+  "reps_shift": 100,
+  "seed": 20261119,
+  "procs": 8,
+  "out": "results/evtfb_pilot"
+ },
+ "res": {
+  "10": {
+   "xi_mean": 0.18500539345607098,
+   "xi_sd_within": 0.0941571400604081,
+   "xi_sd_theory": 0.08862487234012746,
+   "nu_mean": 178.7843125,
+   "xi_lag1": 0.8811920719650775,
+   "corr_xi_logfar": -0.8577493570055192,
+   "methods": {
+    "mle": {
+     "err": 0.3360250255164865,
+     "far_over_target": 1.2044326993085483,
+     "delay_up": 8.0,
+     "delay_down": 6.0
+    },
+    "ewma0.05": {
+     "err": 0.24199315752054554,
+     "far_over_target": 1.1476785174950925,
+     "delay_up": 7.0,
+     "delay_down": 7.0
+    },
+    "ewma0.02": {
+     "err": 0.2238163003780775,
+     "far_over_target": 1.1425791330239123,
+     "delay_up": 7.0,
+     "delay_down": 6.0
+    },
+    "xi0": {
+     "err": 0.9335441224194809,
+     "far_over_target": 1.9727141792983647,
+     "delay_up": NaN,
+     "delay_down": NaN
+    }
+   }
+  },
+  "20": {
+   "xi_mean": 0.19416467822345396,
+   "xi_sd_within": 0.06657368418088874,
+   "xi_sd_theory": 0.06537186517762208,
+   "nu_mean": 333.6926875,
+   "xi_lag1": 0.9392781927063124,
+   "corr_xi_logfar": -0.8510864235656526,
+   "methods": {
+    "mle": {
+     "err": 0.2248879560320156,
+     "far_over_target": 1.1127353295471059,
+     "delay_up": 12.0,
+     "delay_down": 15.0
+    },
+    "ewma0.05": {
+     "err": 0.18433850859612888,
+     "far_over_target": 1.0871394717323637,
+     "delay_up": 13.0,
+     "delay_down": 14.0
+    },
+    "ewma0.02": {
+     "err": 0.16824564945483214,
+     "far_over_target": 1.0804934453517911,
+     "delay_up": 13.0,
+     "delay_down": 14.0
+    },
+    "xi0": {
+     "err": 0.8634091869634342,
+     "far_over_target": 1.889009501514718,
+     "delay_up": NaN,
+     "delay_down": 0.0
+    }
+   }
+  },
+  "40": {
+   "xi_mean": 0.20070645906963627,
+   "xi_sd_within": 0.04689404960015282,
+   "xi_sd_theory": 0.04798466011314914,
+   "nu_mean": 626.13625,
+   "xi_lag1": 0.9672110413494297,
+   "corr_xi_logfar": -0.8464292771766626,
+   "methods": {
+    "mle": {
+     "err": 0.15813234347642477,
+     "far_over_target": 1.0641727743674516,
+     "delay_up": 20.0,
+     "delay_down": 33.0
+    },
+    "ewma0.05": {
+     "err": 0.14301748470943895,
+     "far_over_target": 1.053554302620808,
+     "delay_up": 22.0,
+     "delay_down": 31.0
+    },
+    "ewma0.02": {
+     "err": 0.12567977156635113,
+     "far_over_target": 1.0496165336990337,
+     "delay_up": 22.0,
+     "delay_down": 32.0
+    },
+    "xi0": {
+     "err": 0.8163186679356113,
+     "far_over_target": 1.8289366583610336,
+     "delay_up": NaN,
+     "delay_down": 0.0
+    }
+   }
+  }
+ },
+ "seconds": 38.98375606536865
+}

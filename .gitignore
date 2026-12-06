@@ -27,3 +27,6 @@ TEPDataset_M1_M5/
 *.fdb_latexmk
 
 
+
+# ชุดข้อมูลที่ดาวน์โหลด (ไม่เก็บใน git)
+datasets/
